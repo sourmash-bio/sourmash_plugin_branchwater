@@ -32,12 +32,14 @@ fn build_graph(
             "containment" => record.containment,
             "max_containment" => record.max_containment,
             "jaccard" => record.jaccard,
+            "cosine" => record.cosine.unwrap_or(0.0),
+            "average_containment" => record.average_containment,
             "average_containment_ani" => match record.average_containment_ani {
                 Some(value) => value,
                 None => {
                     return Err(anyhow::anyhow!(
                         "average_containment_ani is None. Did you estimate ANI?"
-                    ))
+                    ));
                 }
             },
             "max_containment_ani" => match record.max_containment_ani {
@@ -45,14 +47,14 @@ fn build_graph(
                 None => {
                     return Err(anyhow::anyhow!(
                         "max_containment_ani is None. Did you estimate ANI?"
-                    ))
+                    ));
                 }
             },
             _ => {
                 return Err(anyhow::anyhow!(
                     "Invalid similarity measure: {}",
                     similarity_measure
-                ))
+                ));
             } // should not happen
         };
 

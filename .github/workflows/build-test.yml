@@ -1,18 +1,19 @@
 name: "maturin build"
 on:
   pull_request:
+  merge_group:
   push:
     branches: [latest]
 jobs:
   tests_on_linux:
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
       with:
         fetch-depth: 0
 
     - name: cache conda
-      uses: actions/cache@v4
+      uses: actions/cache@v6
       env:
         CACHE_NUMBER: 1
       with:
@@ -24,7 +25,7 @@ jobs:
       uses: Swatinem/rust-cache@v2
 
     - name: setup conda
-      uses: conda-incubator/setup-miniconda@v3
+      uses: conda-incubator/setup-miniconda@v4
       with:
         auto-update-conda: true
         python-version: 3.12
@@ -44,7 +45,7 @@ jobs:
 
     - name: install dependencies
       shell: bash -l {0}
-      run: mamba install rust==1.75.0
+      run: mamba install rust==1.85.0
 
     - name: install dependencies 2
       shell: bash -l {0}

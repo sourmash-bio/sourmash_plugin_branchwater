@@ -1,11 +1,11 @@
 //! Utility functions for `sourmash_plugin_branchwater`.
 use rayon::prelude::*;
 
+use sourmash::ScaledType;
 use sourmash::encodings::HashFunctions;
 use sourmash::selection::Select;
-use sourmash::ScaledType;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use camino::Utf8Path as Path;
 use camino::Utf8PathBuf as PathBuf;
 use csv::Writer;
@@ -14,15 +14,15 @@ use serde::{Deserialize, Serialize};
 // use rust_decimal::{MathematicalOps, Decimal};
 use std::cmp::{Ordering, PartialOrd};
 use std::collections::BinaryHeap;
-use std::fs::{create_dir_all, metadata, File};
+use std::fs::{File, create_dir_all, metadata};
 use std::io::{BufWriter, Write};
 use std::panic;
 use std::sync::atomic;
 use std::sync::atomic::AtomicUsize;
 use std::sync::mpsc::{Receiver, SyncSender};
 use std::thread::JoinHandle;
-use zip::write::{FileOptions, ZipWriter};
 use zip::CompressionMethod;
+use zip::write::{FileOptions, ZipWriter};
 
 use sourmash::ani_utils::{ani_ci_from_containment, ani_from_containment};
 use sourmash::selection::Selection;
@@ -1024,6 +1024,11 @@ pub struct ManySearchResult {
     pub n_weighted_found: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub total_weighted_hashes: Option<u64>,
+    // to do: don't need this to be option if can also add it in rocksdb search version
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub containment_target_in_query: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub f_weighted_target_in_query: Option<f64>,
 }
 
 pub struct InterimGatherResult {
@@ -1108,10 +1113,12 @@ pub struct MultiSearchResult {
     pub containment: f64,
     pub max_containment: f64,
     pub jaccard: f64,
+    pub average_containment: f64,
     pub intersect_hashes: f64,
     pub ksize: u16,
     pub scaled: u32,
     pub moltype: String,
+    pub cosine: Option<f64>,
 
     #[serde(skip_serializing_if = "Option::is_none")]
     pub query_containment_ani: Option<f64>,
