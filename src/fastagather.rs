@@ -1,4 +1,4 @@
-use anyhow::{bail, Result};
+use anyhow::{Result, bail};
 use needletail::parse_fastx_file;
 use sourmash::selection::Selection;
 // use sourmash::encodings::HashFunctions;
@@ -10,7 +10,7 @@ use sourmash::sketch::minhash::{KmerMinHash, KmerMinHashBTree};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::utils::{
-    build_selection, csvwriter_thread, is_revindex_database, BranchwaterGatherResult,
+    BranchwaterGatherResult, build_selection, csvwriter_thread, is_revindex_database,
 };
 
 // to start, implement straightforward record --> sketch --> gather
@@ -47,7 +47,7 @@ pub fn fastagather(
             return Err(anyhow::anyhow!(
                 "cannot open RocksDB database. Error is: {}",
                 e
-            ))
+            ));
         }
     };
     println!("Loaded DB");
