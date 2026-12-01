@@ -927,5 +927,5 @@ class Branchwater_Fastagather(CommandLinePlugin):
             args.output_gather,
         )
         if status == 0:
-            notify(f"...fastgather is done! gather results in '{args.output_gather}'")
+            notify(f"...fastagather is done! gather results in '{args.output_gather}'")
         return status

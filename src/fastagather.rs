@@ -54,6 +54,20 @@ pub fn fastagather(
 
     let selection = build_selection(ksize as u8, Some(scaled), &moltype);
 
+    // check that the requested ksize matches the database ksize.
+    let db_ksize = db
+        .collection()
+        .selection()
+        .ksize()
+        .expect("database selection has no ksize?!");
+    if db_ksize != ksize {
+        bail!(
+            "requested ksize ({}) does not match database ksize ({})",
+            ksize,
+            db_ksize
+        );
+    }
+
     // grab scaled from the database.
     let (_, max_db_scaled) = db
         .collection()
