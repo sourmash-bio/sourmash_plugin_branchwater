@@ -54,10 +54,24 @@ pub fn fastagather(
 
     let selection = build_selection(ksize as u8, Some(scaled), &moltype);
 
-    // check that the requested ksize matches the database ksize.
-    let db_ksize = db
-        .collection()
-        .selection()
+    // check that the requested moltype and ksize match the database.
+    let db_selection = db.collection().selection();
+
+    let db_moltype = db_selection
+        .moltype()
+        .expect("database selection has no moltype?!");
+    let requested_moltype = selection
+        .moltype()
+        .expect("requested selection has no moltype?!");
+    if db_moltype != requested_moltype {
+        bail!(
+            "requested moltype ({}) does not match database moltype ({})",
+            requested_moltype,
+            db_moltype
+        );
+    }
+
+    let db_ksize = db_selection
         .ksize()
         .expect("database selection has no ksize?!");
     if db_ksize != ksize {
