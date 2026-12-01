@@ -166,13 +166,11 @@ pub(crate) fn fastmultigather_fasta_rocksdb_obj(
                 processed_records.fetch_add(1, Ordering::SeqCst);
 
                 // Prepare gather counters.
-                let (counter, query_colors, hash_to_color) = db.prepare_gather_counters(&query_mh);
+                let cg = db.prepare_gather_counters(&query_mh, None);
 
                 // Perform the gather operation.
                 match db.gather(
-                    counter,
-                    query_colors,
-                    hash_to_color,
+                    cg,
                     threshold_hashes as usize,
                     &query_mh,
                     Some(selection.clone()),
