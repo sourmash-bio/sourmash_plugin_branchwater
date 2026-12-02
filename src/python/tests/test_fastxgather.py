@@ -27,7 +27,6 @@ from .sourmash_tst_utils import (
     TempDirectory,
 )
 
-
 READS = "SRR606249_1.subset.fastq.gz"
 SCALED = 10
 
@@ -95,7 +94,11 @@ def db_factory():
         cache = {}
 
         def get_db(
-            fastas=("2.fa.gz", "47.fa.gz", "63.fa.gz"), *, scaled=SCALED, ksize=31, moltype="DNA"
+            fastas=("2.fa.gz", "47.fa.gz", "63.fa.gz"),
+            *,
+            scaled=SCALED,
+            ksize=31,
+            moltype="DNA",
         ):
             key = (tuple(fastas), scaled, ksize, moltype)
             if key not in cache:
@@ -231,9 +234,7 @@ def test_nomatch(runtmp, db, capfd):
 
     captured = capfd.readouterr()
     assert f"Processed {len(NO_MATCH_READS)} records total" in captured.out
-    assert (
-        f"Found gather results for 0/{len(NO_MATCH_READS)} records" in captured.err
-    )
+    assert f"Found gather results for 0/{len(NO_MATCH_READS)} records" in captured.err
 
 
 def test_db_subset(runtmp, db_factory, capfd):
@@ -352,9 +353,7 @@ def test_scaled_lower_than_db_fails(runtmp, db, capfd):
     g_output = runtmp.output("out.csv")
 
     with pytest.raises(utils.SourmashCommandFailed):
-        runtmp.sourmash(
-            "scripts", "fastxgather", query, db, "-o", g_output, "-s", "1"
-        )
+        runtmp.sourmash("scripts", "fastxgather", query, db, "-o", g_output, "-s", "1")
 
     captured = capfd.readouterr()
     assert "database scaled is higher than requested scaled" in captured.err
