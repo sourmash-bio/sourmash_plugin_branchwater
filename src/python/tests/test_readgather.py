@@ -170,7 +170,7 @@ def test_installed(runtmp):
     with pytest.raises(utils.SourmashCommandFailed):
         runtmp.sourmash("scripts", "readgather")
 
-    assert "usage: sourmash readgather" in runtmp.last_result.err
+    assert "usage: readgather" in runtmp.last_result.err
 
 
 def test_simple(runtmp, db, capfd):
