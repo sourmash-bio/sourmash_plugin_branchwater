@@ -1,5 +1,5 @@
 """
-Test 'sourmash scripts fastxgather'
+Test 'sourmash scripts readgather'
 
 The database is built from 2.fa.gz, 47.fa.gz and 63.fa.gz; queries are reads
 from SRR606249 (the Shakya et al. mock community, which contains these genomes).
@@ -55,28 +55,51 @@ NO_MATCH_READS = {"SRR606249.731", "SRR606249.733", "SRR606249.735"}
 N_READS = len(EXPECTED_MATCHES) + len(NO_MATCH_READS)
 
 
+PROTEIN_MOLTYPES = ("protein", "dayhoff", "hp")
+
+
 def build_db(runner, fastas, scaled, name, *, ksize=31, moltype="DNA"):
     """
-    Sketch FASTA files (one sketch per file, named after the file) with
-    manysketch, and build a RocksDB index.
+    Sketch FASTA files (one sketch per file, named after the file) and build
+    a RocksDB index. DNA and skipmer sketches are built with manysketch;
+    protein, dayhoff and hp sketches are built by translating the DNA with
+    'sourmash sketch translate'.
     """
-    csvfile = runner.output(f"{name}.manysketch.csv")
-    with open(csvfile, "w", newline="") as fp:
-        w = csv.writer(fp)
-        w.writerow(["name", "genome_filename", "protein_filename"])
-        for f in fastas:
-            w.writerow([f, get_test_data(f), ""])
-
     zipfile = runner.output(f"{name}.zip")
-    runner.sourmash(
-        "scripts",
-        "manysketch",
-        csvfile,
-        "-p",
-        f"{moltype.lower()},k={ksize},scaled={scaled}",
-        "-o",
-        zipfile,
-    )
+    if moltype in PROTEIN_MOLTYPES:
+        zips = []
+        for i, f in enumerate(fastas):
+            out = runner.output(f"{name}.{i}.zip")
+            runner.sourmash(
+                "sketch",
+                "translate",
+                "-p",
+                f"{moltype},k={ksize},scaled={scaled}",
+                get_test_data(f),
+                "--name",
+                f,
+                "-o",
+                out,
+            )
+            zips.append(out)
+        runner.sourmash("sig", "cat", *zips, "-o", zipfile)
+    else:
+        csvfile = runner.output(f"{name}.manysketch.csv")
+        with open(csvfile, "w", newline="") as fp:
+            w = csv.writer(fp)
+            w.writerow(["name", "genome_filename", "protein_filename"])
+            for f in fastas:
+                w.writerow([f, get_test_data(f), ""])
+
+        runner.sourmash(
+            "scripts",
+            "manysketch",
+            csvfile,
+            "-p",
+            f"{moltype.lower()},k={ksize},scaled={scaled}",
+            "-o",
+            zipfile,
+        )
     db = runner.output(f"{name}.rocksdb")
     index_siglist(runner, zipfile, db, ksize=ksize, moltype=moltype)
     return db
@@ -87,7 +110,7 @@ def db_factory():
     """
     Build RocksDB databases once per module and reuse them across tests;
     sketching 2.fa at scaled=10 and indexing it is the slowest part of
-    these tests. fastxgather opens databases read-only.
+    these tests. readgather opens databases read-only.
     """
     with TempDirectory() as location:
         runner = RunnerContext(location)
@@ -145,9 +168,9 @@ def count_data_rows(csvfile):
 
 def test_installed(runtmp):
     with pytest.raises(utils.SourmashCommandFailed):
-        runtmp.sourmash("scripts", "fastxgather")
+        runtmp.sourmash("scripts", "readgather")
 
-    assert "usage: sourmash scripts fastxgather" in runtmp.last_result.err
+    assert "usage: sourmash scripts readgather" in runtmp.last_result.err
 
 
 def test_simple(runtmp, db, capfd):
@@ -156,7 +179,7 @@ def test_simple(runtmp, db, capfd):
     g_output = runtmp.output("out.csv")
 
     runtmp.sourmash(
-        "scripts", "fastxgather", query, db, "-o", g_output, "-s", str(SCALED)
+        "scripts", "readgather", query, db, "-o", g_output, "-s", str(SCALED)
     )
     assert os.path.exists(g_output)
 
@@ -182,7 +205,7 @@ def test_simple_output_values(runtmp, db):
     g_output = runtmp.output("out.csv")
 
     runtmp.sourmash(
-        "scripts", "fastxgather", query, db, "-o", g_output, "-s", str(SCALED)
+        "scripts", "readgather", query, db, "-o", g_output, "-s", str(SCALED)
     )
 
     df = load_results(g_output)
@@ -209,7 +232,7 @@ def test_partially_matching_read(runtmp, db):
     g_output = runtmp.output("out.csv")
 
     runtmp.sourmash(
-        "scripts", "fastxgather", query, db, "-o", g_output, "-s", str(SCALED)
+        "scripts", "readgather", query, db, "-o", g_output, "-s", str(SCALED)
     )
 
     df = load_results(g_output)
@@ -226,7 +249,7 @@ def test_nomatch(runtmp, db, capfd):
     g_output = runtmp.output("out.csv")
 
     runtmp.sourmash(
-        "scripts", "fastxgather", query, db, "-o", g_output, "-s", str(SCALED)
+        "scripts", "readgather", query, db, "-o", g_output, "-s", str(SCALED)
     )
 
     assert os.path.exists(g_output)
@@ -244,7 +267,7 @@ def test_db_subset(runtmp, db_factory, capfd):
     g_output = runtmp.output("out.csv")
 
     runtmp.sourmash(
-        "scripts", "fastxgather", query, db, "-o", g_output, "-s", str(SCALED)
+        "scripts", "readgather", query, db, "-o", g_output, "-s", str(SCALED)
     )
 
     df = load_results(g_output)
@@ -264,7 +287,7 @@ def test_threshold_hashes(runtmp, db):
 
     runtmp.sourmash(
         "scripts",
-        "fastxgather",
+        "readgather",
         query,
         db,
         "-o",
@@ -290,7 +313,7 @@ def test_threshold_hashes_none_pass(runtmp, db, capfd):
 
     runtmp.sourmash(
         "scripts",
-        "fastxgather",
+        "readgather",
         query,
         db,
         "-o",
@@ -315,7 +338,7 @@ def test_explicit_higher_scaled(runtmp, db):
 
     runtmp.sourmash(
         "scripts",
-        "fastxgather",
+        "readgather",
         query,
         db,
         "-o",
@@ -341,7 +364,7 @@ def test_default_scaled_lower_than_db_fails(runtmp, db_factory, capfd):
     g_output = runtmp.output("out.csv")
 
     with pytest.raises(utils.SourmashCommandFailed):
-        runtmp.sourmash("scripts", "fastxgather", query, db, "-o", g_output)
+        runtmp.sourmash("scripts", "readgather", query, db, "-o", g_output)
 
     captured = capfd.readouterr()
     assert "database scaled is higher than requested scaled" in captured.err
@@ -353,7 +376,7 @@ def test_scaled_lower_than_db_fails(runtmp, db, capfd):
     g_output = runtmp.output("out.csv")
 
     with pytest.raises(utils.SourmashCommandFailed):
-        runtmp.sourmash("scripts", "fastxgather", query, db, "-o", g_output, "-s", "1")
+        runtmp.sourmash("scripts", "readgather", query, db, "-o", g_output, "-s", "1")
 
     captured = capfd.readouterr()
     assert "database scaled is higher than requested scaled" in captured.err
@@ -367,7 +390,7 @@ def test_ksize_not_in_db(runtmp, db, capfd):
     with pytest.raises(utils.SourmashCommandFailed):
         runtmp.sourmash(
             "scripts",
-            "fastxgather",
+            "readgather",
             query,
             db,
             "-o",
@@ -412,7 +435,7 @@ def test_skipmers(runtmp, db_factory, capfd, moltype, matched_reads):
 
     runtmp.sourmash(
         "scripts",
-        "fastxgather",
+        "readgather",
         query,
         db,
         "-o",
@@ -448,7 +471,7 @@ def test_skipmer_moltype_mismatch(runtmp, db_factory, capfd):
     with pytest.raises(utils.SourmashCommandFailed):
         runtmp.sourmash(
             "scripts",
-            "fastxgather",
+            "readgather",
             query,
             db,
             "-o",
@@ -477,7 +500,7 @@ def test_moltype_not_in_db(runtmp, db, capfd, moltype):
     with pytest.raises(utils.SourmashCommandFailed):
         runtmp.sourmash(
             "scripts",
-            "fastxgather",
+            "readgather",
             query,
             db,
             "-o",
@@ -497,7 +520,7 @@ def test_moltype_not_in_db(runtmp, db, capfd, moltype):
 
 
 def test_against_not_rocksdb(runtmp, capfd):
-    # a zip file of sketches is not a valid database for fastxgather
+    # a zip file of sketches is not a valid database for readgather
     against = runtmp.output("against.zip")
     runtmp.sourmash(
         "sketch",
@@ -512,7 +535,7 @@ def test_against_not_rocksdb(runtmp, capfd):
     g_output = runtmp.output("out.csv")
 
     with pytest.raises(utils.SourmashCommandFailed):
-        runtmp.sourmash("scripts", "fastxgather", query, against, "-o", g_output)
+        runtmp.sourmash("scripts", "readgather", query, against, "-o", g_output)
 
     captured = capfd.readouterr()
     assert "is not a valid RevIndex database" in captured.err
@@ -525,7 +548,7 @@ def test_missing_against(runtmp, capfd):
     with pytest.raises(utils.SourmashCommandFailed):
         runtmp.sourmash(
             "scripts",
-            "fastxgather",
+            "readgather",
             query,
             runtmp.output("nonexistent.rocksdb"),
             "-o",
@@ -542,7 +565,7 @@ def test_missing_query(runtmp, db, capfd):
     with pytest.raises(utils.SourmashCommandFailed):
         runtmp.sourmash(
             "scripts",
-            "fastxgather",
+            "readgather",
             runtmp.output("no-such.fq.gz"),
             db,
             "-o",
@@ -562,7 +585,7 @@ def test_empty_query(runtmp, db, capfd):
 
     with pytest.raises(utils.SourmashCommandFailed):
         runtmp.sourmash(
-            "scripts", "fastxgather", query, db, "-o", g_output, "-s", str(SCALED)
+            "scripts", "readgather", query, db, "-o", g_output, "-s", str(SCALED)
         )
 
     captured = capfd.readouterr()
@@ -573,14 +596,14 @@ def test_output_required(runtmp, db):
     query = get_test_data(READS)
 
     with pytest.raises(utils.SourmashCommandFailed):
-        runtmp.sourmash("scripts", "fastxgather", query, db)
+        runtmp.sourmash("scripts", "readgather", query, db)
 
     assert "-o/--output-gather" in runtmp.last_result.err
 
 
 def test_matches_fastmultigather(runtmp, db):
-    # fastxgather on reads should agree with fastmultigather run on
-    # per-read sketches, against the same RocksDB. fastxgather tracks
+    # readgather on reads should agree with fastmultigather run on
+    # per-read sketches, against the same RocksDB. readgather tracks
     # abundance when sketching reads, so sketch the reads with abundance too.
     query = get_test_data(READS)
 
@@ -596,12 +619,12 @@ def test_matches_fastmultigather(runtmp, db):
         query_sigs,
     )
 
-    fa_output = runtmp.output("fastxgather.csv")
+    fa_output = runtmp.output("readgather.csv")
     runtmp.sourmash(
-        "scripts", "fastxgather", query, db, "-o", fa_output, "-s", str(SCALED)
+        "scripts", "readgather", query, db, "-o", fa_output, "-s", str(SCALED)
     )
 
-    # fastxgather's default threshold is 4 hashes; fastmultigather's
+    # readgather's default threshold is 4 hashes; fastmultigather's
     # threshold is in bp.
     mg_output = runtmp.output("fastmultigather.csv")
     runtmp.sourmash(
@@ -631,3 +654,146 @@ def test_matches_fastmultigather(runtmp, db):
 
     assert len(fa_cmp) == len(EXPECTED_MATCHES)
     pandas.testing.assert_frame_equal(fa_cmp, mg_cmp, check_dtype=False)
+
+
+@pytest.mark.parametrize("moltype", PROTEIN_MOLTYPES)
+def test_translated_reads_match_fastmultigather(runtmp, db_factory, moltype):
+    # DNA reads searched against a protein/dayhoff/hp database are translated;
+    # results should agree with translating the reads with 'sourmash sketch
+    # translate' and running fastmultigather.
+    db = db_factory(["47.fa.gz", "63.fa.gz"], ksize=10, moltype=moltype)
+    query = get_test_data(READS)
+
+    rg_output = runtmp.output("readgather.csv")
+    runtmp.sourmash(
+        "scripts",
+        "readgather",
+        query,
+        db,
+        "-o",
+        rg_output,
+        "-s",
+        str(SCALED),
+        "-k",
+        "10",
+        "-m",
+        moltype,
+    )
+
+    query_sigs = runtmp.output("query.zip")
+    runtmp.sourmash(
+        "sketch",
+        "translate",
+        "-p",
+        f"{moltype},k=10,scaled={SCALED},abund",
+        "--singleton",
+        query,
+        "-o",
+        query_sigs,
+    )
+    mg_output = runtmp.output("fastmultigather.csv")
+    runtmp.sourmash(
+        "scripts",
+        "fastmultigather",
+        query_sigs,
+        db,
+        "-o",
+        mg_output,
+        "-s",
+        str(SCALED),
+        "-k",
+        "10",
+        "-m",
+        moltype,
+        "-t",
+        str(4 * SCALED),
+    )
+
+    rg_df = load_results(rg_output)
+    mg_df = pandas.read_csv(mg_output)
+
+    # translated reads from 47 and 63 should be found
+    assert len(rg_df) > 0
+    assert set(rg_df["match_name"]) <= {NAME_47, NAME_63}
+    assert set(rg_df["moltype"]) == {moltype}
+    assert set(rg_df["ksize"]) == {10}
+
+    key = ["query_name", "gather_result_rank"]
+    compare_cols = sorted(set(mg_df.columns) - {"query_filename"})
+    pandas.testing.assert_frame_equal(
+        rg_df[compare_cols].sort_values(key).reset_index(drop=True),
+        mg_df[compare_cols].sort_values(key).reset_index(drop=True),
+        check_dtype=False,
+    )
+
+
+def test_protein_input(runtmp):
+    # protein sequence input (-I protein) is sketched with add_protein
+    query = get_test_data("short-protein.fa")
+    against = runtmp.output("prot.zip")
+    runtmp.sourmash(
+        "sketch",
+        "protein",
+        "-p",
+        "k=10,scaled=1",
+        query,
+        "--name",
+        "short-protein",
+        "-o",
+        against,
+    )
+    db = runtmp.output("prot.rocksdb")
+    index_siglist(runtmp, against, db, ksize=10, moltype="protein")
+
+    g_output = runtmp.output("out.csv")
+    runtmp.sourmash(
+        "scripts",
+        "readgather",
+        query,
+        db,
+        "-o",
+        g_output,
+        "-I",
+        "protein",
+        "-m",
+        "protein",
+        "-k",
+        "10",
+        "-s",
+        "1",
+    )
+
+    df = pandas.read_csv(g_output)
+    assert len(df) == 1
+    row = df.iloc[0]
+    assert row["match_name"] == "short-protein"
+    assert row["f_orig_query"] == 1.0
+    assert row["f_match"] == 1.0
+    assert row["moltype"] == "protein"
+    assert row["ksize"] == 10
+
+
+def test_protein_input_dna_db_fails(runtmp, db, capfd):
+    # protein input can't be searched against a DNA database
+    query = get_test_data("short-protein.fa")
+    g_output = runtmp.output("out.csv")
+
+    with pytest.raises(utils.SourmashCommandFailed):
+        runtmp.sourmash(
+            "scripts",
+            "readgather",
+            query,
+            db,
+            "-o",
+            g_output,
+            "-I",
+            "protein",
+            "-s",
+            str(SCALED),
+        )
+
+    captured = capfd.readouterr()
+    assert (
+        "input moltype 'protein' cannot be searched against a DNA database"
+        in captured.err
+    )

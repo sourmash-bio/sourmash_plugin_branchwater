@@ -25,6 +25,94 @@ use std::str::FromStr;
 use zip::CompressionMethod;
 use zip::write::{FileOptions, ZipWriter};
 
+use sourmash::sketch::minhash::KmerMinHashBTree;
+
+//
+// Helpers for sketching sequences, shared by sketch building and
+// sequence-based search (e.g. readgather).
+//
+
+/// Seed used for all sketches.
+pub const DEFAULT_SEED: u64 = 42;
+
+/// Returns true for amino-acid-based moltypes (protein, dayhoff, hp).
+pub fn is_protein_moltype(hash_function: &HashFunctions) -> bool {
+    hash_function.protein() || hash_function.dayhoff() || hash_function.hp()
+}
+
+/// Convert a k-mer size as users specify it (in amino acids for protein,
+/// dayhoff and hp) to the k-mer size sourmash sketches store internally
+/// (in nucleotides, i.e. tripled for amino-acid moltypes).
+pub fn sketch_ksize(ksize: u32, hash_function: &HashFunctions) -> u32 {
+    if is_protein_moltype(hash_function) {
+        ksize * 3
+    } else {
+        ksize
+    }
+}
+
+/// Build an empty scaled sketch to add sequences to. `ksize` is given as
+/// users specify it (in amino acids for protein, dayhoff and hp).
+pub fn template_minhash_btree(
+    ksize: u32,
+    scaled: u32,
+    hash_function: HashFunctions,
+    track_abundance: bool,
+) -> KmerMinHashBTree {
+    let sketch_k = sketch_ksize(ksize, &hash_function);
+    KmerMinHashBTree::new(
+        scaled,
+        sketch_k,
+        hash_function,
+        DEFAULT_SEED,
+        track_abundance,
+        0,
+    )
+}
+
+/// How a sequence record is added to a sketch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AddSeqMethod {
+    /// `add_sequence`: DNA input, hashed as DNA/skipmers, or translated
+    /// into amino acids for protein, dayhoff and hp sketches.
+    Sequence,
+    /// `add_protein`: amino acid input, for protein, dayhoff and hp sketches.
+    Protein,
+}
+
+/// Decide how sequence of `input_moltype` ("DNA"/"dna" or "protein") should
+/// be added to a sketch of `hash_function`. Returns `None` if the input can't
+/// be used for this sketch type.
+///
+/// DNA input is translated into amino acid k-mers for protein, dayhoff and
+/// hp sketches only if `translate` is true.
+pub fn add_seq_method(
+    input_moltype: &str,
+    hash_function: &HashFunctions,
+    translate: bool,
+) -> Option<AddSeqMethod> {
+    let protein_sketch = is_protein_moltype(hash_function);
+    match input_moltype {
+        "protein" if protein_sketch => Some(AddSeqMethod::Protein),
+        "DNA" | "dna" if !protein_sketch || translate => Some(AddSeqMethod::Sequence),
+        _ => None,
+    }
+}
+
+/// Add one sequence record to a sketch using `method`.
+pub fn add_seq_to_sketch<S: SigsTrait>(
+    sketch: &mut S,
+    seq: &[u8],
+    method: AddSeqMethod,
+) -> Result<()> {
+    match method {
+        AddSeqMethod::Sequence => sketch
+            .add_sequence(seq, true)
+            .context("Failed to add sequence"),
+        AddSeqMethod::Protein => sketch.add_protein(seq).context("Failed to add protein"),
+    }
+}
+
 #[derive(Default, Debug, Clone)]
 pub struct MultiSelection {
     pub selections: Vec<Selection>,
@@ -741,10 +829,7 @@ impl BuildCollection {
 
     pub fn add_template_sig_from_record(&mut self, record: &BuildRecord) {
         // Adjust ksize for protein, dayhoff, or hp, which require tripling the k-mer size.
-        let adjusted_ksize = match record.moltype.as_str() {
-            "protein" | "dayhoff" | "hp" => record.ksize * 3,
-            _ => record.ksize,
-        };
+        let adjusted_ksize = sketch_ksize(record.ksize, &record.moltype());
 
         // Construct ComputeParameters.
         let cp = ComputeParameters::builder()
@@ -832,26 +917,21 @@ impl BuildCollection {
     ) -> Result<()> {
         // Optionally use `par_iter_mut` for parallel execution
         self.iter_mut().try_for_each(|(rec, sig)| {
-            if input_moltype == "protein"
-                && (rec.moltype() == HashFunctions::Murmur64Protein
-                    || rec.moltype() == HashFunctions::Murmur64Dayhoff
-                    || rec.moltype() == HashFunctions::Murmur64Hp)
-            {
-                sig.add_protein(&record.seq())
-                    .context("Failed to add protein")?;
-                if !rec.sequence_added {
-                    rec.sequence_added = true;
+            // DNA is not translated into protein sketches here; protein
+            // sketches are built from protein input.
+            match add_seq_method(input_moltype, &rec.moltype(), false) {
+                Some(AddSeqMethod::Protein) => {
+                    sig.add_protein(&record.seq())
+                        .context("Failed to add protein")?;
                 }
-            } else if (input_moltype == "DNA" || input_moltype == "dna")
-                && (rec.moltype() == HashFunctions::Murmur64Dna
-                    || rec.moltype() == HashFunctions::Murmur64Skipm1n3
-                    || rec.moltype() == HashFunctions::Murmur64Skipm2n3)
-            {
-                sig.add_sequence(&record.seq(), true)
-                    .context("Failed to add sequence")?;
-                if !rec.sequence_added {
-                    rec.sequence_added = true;
+                Some(AddSeqMethod::Sequence) => {
+                    sig.add_sequence(&record.seq(), true)
+                        .context("Failed to add sequence")?;
                 }
+                None => return Ok(()),
+            }
+            if !rec.sequence_added {
+                rec.sequence_added = true;
             }
             Ok(())
         })
@@ -1500,7 +1580,7 @@ mod tests {
         );
 
         let record = &build_collection.manifest.records[0];
-        assert_eq!(record.moltype, "dna", "Expected moltype to be 'dna'");
+        assert_eq!(record.moltype, "DNA", "Expected moltype to be 'DNA'");
         assert_eq!(record.ksize, 21, "Expected default ksize to be 21");
         assert!(
             !record.with_abundance,

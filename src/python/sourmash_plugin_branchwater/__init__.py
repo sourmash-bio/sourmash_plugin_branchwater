@@ -846,8 +846,8 @@ class Branchwater_Cluster(CommandLinePlugin):
         return status
 
 
-class Branchwater_Fastxgather(CommandLinePlugin):
-    command = "fastxgather"
+class Branchwater_Readgather(CommandLinePlugin):
+    command = "readgather"
     description = "gather each record in a FASTA/FASTQ file against a RocksDB index"
 
     def __init__(self, p):
@@ -916,7 +916,7 @@ class Branchwater_Fastxgather(CommandLinePlugin):
             f"gathering all sketches in '{args.query_fastx}' against '{args.against_paths}' using {num_threads} threads"
         )
         super().main(args)
-        status = sourmash_plugin_branchwater.do_fastxgather(
+        status = sourmash_plugin_branchwater.do_readgather(
             args.query_fastx,
             args.against_paths,
             args.input_moltype,
@@ -927,5 +927,5 @@ class Branchwater_Fastxgather(CommandLinePlugin):
             args.output_gather,
         )
         if status == 0:
-            notify(f"...fastxgather is done! gather results in '{args.output_gather}'")
+            notify(f"...readgather is done! gather results in '{args.output_gather}'")
         return status
