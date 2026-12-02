@@ -199,6 +199,42 @@ def test_simple(runtmp, db, capfd):
     )
 
 
+def test_cache_eviction_same_results(runtmp, db, capfd):
+    # a match sketch cache too small to hold even one reference sketch forces
+    # evictions and reloads, but must not change the results.
+    query = get_test_data(READS)
+
+    default_output = runtmp.output("default.csv")
+    runtmp.sourmash(
+        "scripts", "readgather", query, db, "-o", default_output, "-s", str(SCALED)
+    )
+    capfd.readouterr()
+
+    small_output = runtmp.output("small_cache.csv")
+    runtmp.sourmash(
+        "scripts",
+        "readgather",
+        query,
+        db,
+        "-o",
+        small_output,
+        "-s",
+        str(SCALED),
+        "--max-cache-memory",
+        "0.000001",
+    )
+    captured = capfd.readouterr()
+    assert "Match sketch cache:" in captured.err
+    assert " 0 evictions" not in captured.err
+
+    key = ["query_name", "gather_result_rank"]
+    default_df = pandas.read_csv(default_output).sort_values(key)
+    small_df = pandas.read_csv(small_output).sort_values(key)
+    pandas.testing.assert_frame_equal(
+        default_df.reset_index(drop=True), small_df.reset_index(drop=True)
+    )
+
+
 def test_simple_output_values(runtmp, db):
     # check output columns for the reads
     query = get_test_data(READS)

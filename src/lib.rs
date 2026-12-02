@@ -370,7 +370,7 @@ fn do_cluster(
 
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
-#[pyo3(signature = (query_filename, index, input_moltype, threshold_hashes, ksize, scaled, moltype, output))]
+#[pyo3(signature = (query_filename, index, input_moltype, threshold_hashes, ksize, scaled, moltype, output, max_cache_bytes=4_000_000_000))]
 fn do_readgather(
     query_filename: String,
     index: String,
@@ -380,6 +380,7 @@ fn do_readgather(
     scaled: u32,
     moltype: String,
     output: String,
+    max_cache_bytes: u64,
 ) -> anyhow::Result<u8> {
     match readgather::readgather(
         query_filename,
@@ -390,6 +391,7 @@ fn do_readgather(
         scaled,
         moltype,
         output,
+        max_cache_bytes,
     ) {
         Ok(_) => Ok(0),
         Err(e) => {
