@@ -13,18 +13,15 @@ use crate::utils::{
     BranchwaterGatherResult, build_selection, csvwriter_thread, is_revindex_database,
 };
 
-// to start, implement straightforward record --> sketch --> gather
+// currently just straightforward record --> sketch --> gather using RocksDB
 // other ideas/to do:
 // - add full-file (lower resolution) prefetch first, to reduce search space
-// - parallelize and/or batch records?
-// - write function to filter fasta entries for those with matches (or those without)
+// - parallelize and/or batch records? (add back in-memory gather)
+// - write function to filter fasta entries for those with matches (or those without); write to file
 // - could use that with this structure for charcoal decontam or other functions
-// - add rocksdb search -- only way this will make sense.
-// to do -- use input moltype to check that we can build desired moltype
-// let _input_moltype = input_moltype.to_ascii_lowercase();
 
 #[allow(clippy::too_many_arguments)]
-pub fn fastagather(
+pub fn fastxgather(
     query_filename: String,
     index: String,
     _input_moltype: String,

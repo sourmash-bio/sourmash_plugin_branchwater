@@ -846,14 +846,14 @@ class Branchwater_Cluster(CommandLinePlugin):
         return status
 
 
-class Branchwater_Fastagather(CommandLinePlugin):
-    command = "fastagather"
-    description = "massively parallel gather directly from FASTA"
+class Branchwater_Fastxgather(CommandLinePlugin):
+    command = "fastxgather"
+    description = "gather each record in a FASTA/FASTQ file against a RocksDB index"
 
     def __init__(self, p):
         super().__init__(p)
-        p.add_argument("query_fa", help="FASTA file")
-        p.add_argument("against_paths", help="database file of sketches")
+        p.add_argument("query_fastx", help="FASTA or FASTQ file (may be gzipped)")
+        p.add_argument("against_paths", help="RocksDB index of sketches")
         p.add_argument(
             "-I",
             "--input-moltype",
@@ -893,7 +893,7 @@ class Branchwater_Fastagather(CommandLinePlugin):
             "-m",
             "--moltype",
             default="DNA",
-            choices=["DNA", "protein", "dayhoff", "hp"],
+            choices=["DNA", "protein", "dayhoff", "hp", "skipm1n3", "skipm2n3"],
             help="molecule type for search (DNA, protein, dayhoff, hp, skipm1n3, or skipm2n3; default DNA)",
         )
         p.add_argument(
@@ -913,11 +913,11 @@ class Branchwater_Fastagather(CommandLinePlugin):
         num_threads = set_thread_pool(args.cores)
 
         notify(
-            f"gathering all sketches in '{args.query_fa}' against '{args.against_paths}' using {num_threads} threads"
+            f"gathering all sketches in '{args.query_fastx}' against '{args.against_paths}' using {num_threads} threads"
         )
         super().main(args)
-        status = sourmash_plugin_branchwater.do_fastagather(
-            args.query_fa,
+        status = sourmash_plugin_branchwater.do_fastxgather(
+            args.query_fastx,
             args.against_paths,
             args.input_moltype,
             int(args.threshold_hashes),
@@ -927,5 +927,5 @@ class Branchwater_Fastagather(CommandLinePlugin):
             args.output_gather,
         )
         if status == 0:
-            notify(f"...fastagather is done! gather results in '{args.output_gather}'")
+            notify(f"...fastxgather is done! gather results in '{args.output_gather}'")
         return status

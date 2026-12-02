@@ -13,7 +13,7 @@ use crate::utils::build_selection;
 use crate::utils::is_revindex_database;
 mod check;
 mod cluster;
-mod fastagather;
+mod fastxgather;
 mod fastgather;
 mod fastmultigather;
 mod fastmultigather_rocksdb;
@@ -371,7 +371,7 @@ fn do_cluster(
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
 #[pyo3(signature = (query_filename, index, input_moltype, threshold_hashes, ksize, scaled, moltype, output))]
-fn do_fastagather(
+fn do_fastxgather(
     query_filename: String,
     index: String,
     input_moltype: String,
@@ -381,7 +381,7 @@ fn do_fastagather(
     moltype: String,
     output: String,
 ) -> anyhow::Result<u8> {
-    match fastagather::fastagather(
+    match fastxgather::fastxgather(
         query_filename,
         index,
         input_moltype,
@@ -414,7 +414,7 @@ fn sourmash_plugin_branchwater(_py: Python, m: &Bound<'_, PyModule>) -> PyResult
     m.add_function(wrap_pyfunction!(do_pairwise, m)?)?;
     m.add_function(wrap_pyfunction!(do_cluster, m)?)?;
     m.add_function(wrap_pyfunction!(do_singlesketch, m)?)?;
-    m.add_function(wrap_pyfunction!(do_fastagather, m)?)?;
+    m.add_function(wrap_pyfunction!(do_fastxgather, m)?)?;
 
     Ok(())
 }
