@@ -12,6 +12,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use crate::utils::buildutils::{
     AddSeqMethod, add_seq_method, add_seq_to_sketch, template_minhash_btree,
 };
+use crate::utils::revindex_gather::{MatchSketchCache, gather_with_cache};
 use crate::utils::{
     BranchwaterGatherResult, build_selection, csvwriter_thread, is_revindex_database,
 };
@@ -33,6 +34,7 @@ pub fn readgather(
     scaled: u32,
     moltype: String,
     output: String,
+    max_cache_bytes: u64,
 ) -> Result<()> {
     let index_path = Utf8PathBuf::from(index.clone());
 
@@ -123,6 +125,7 @@ pub fn readgather(
         add_method,
         threshold_hashes,
         output,
+        max_cache_bytes,
     )?;
 
     println!("DONE. Processed {} records total.", n_processed);
@@ -172,6 +175,7 @@ pub(crate) fn fastmultigather_fasta_rocksdb_obj(
     add_method: AddSeqMethod,
     threshold_hashes: u64,
     output: String,
+    max_cache_bytes: u64,
 ) -> Result<(usize, usize, usize)> {
     // Set up a multi-producer, single-consumer channel.
     let (send, recv) =
@@ -200,6 +204,9 @@ pub(crate) fn fastmultigather_fasta_rocksdb_obj(
         selection.abund().unwrap_or(true),
     );
 
+    // Match sketches, loaded on first use and shared across threads.
+    let match_cache = MatchSketchCache::new(db, scaled, max_cache_bytes);
+
     // Open the FASTA/FASTQ file reader.
     let mut reader = parse_fastx_file(query_filename)
         .map_err(|err| anyhow::anyhow!("Error opening file {}: {:?}", query_filename, err))?;
@@ -213,6 +220,7 @@ pub(crate) fn fastmultigather_fasta_rocksdb_obj(
                     record,
                     query_filename,
                     db,
+                    &match_cache,
                     selection,
                     &mh_template,
                     add_method,
@@ -274,6 +282,16 @@ pub(crate) fn fastmultigather_fasta_rocksdb_obj(
     drop(send); // Close the sender to signal the thread to finish.
     thrd.join().expect("Unable to join CSV writer thread.");
 
+    let cache_stats = match_cache.stats();
+    eprintln!(
+        "Match sketch cache: {} hits, {} loads, {} evictions; {} sketches ({:.1} MB) cached at end.",
+        cache_stats.hits,
+        cache_stats.misses,
+        cache_stats.evictions,
+        cache_stats.entries,
+        cache_stats.bytes as f64 / 1e6,
+    );
+
     // Gather final stats.
     let n_processed = processed_records.load(Ordering::SeqCst);
     let n_failed_records = failed_records.load(Ordering::SeqCst);
@@ -289,10 +307,12 @@ pub(crate) fn fastmultigather_fasta_rocksdb_obj(
 }
 
 /// Sketch a single record and gather it against the database.
+#[allow(clippy::too_many_arguments)]
 fn gather_record(
     record: &QueryRecord,
     query_filename: &str,
     db: &RevIndex,
+    match_cache: &MatchSketchCache,
     selection: &Selection,
     mh_template: &KmerMinHashBTree,
     add_method: AddSeqMethod,
@@ -313,16 +333,8 @@ fn gather_record(
     let query_md5 = query_mh.md5sum();
     let n_unique_kmers = query_mh.n_unique_kmers();
 
-    // Prepare gather counters.
-    let cg = db.prepare_gather_counters(&query_mh, None);
-
-    // Perform the gather operation.
-    let matches = match db.gather(
-        cg,
-        threshold_hashes as usize,
-        &query_mh,
-        Some(selection.clone()),
-    ) {
+    // Perform the gather operation, with cached match sketches.
+    let matches = match gather_with_cache(db, match_cache, &query_mh, threshold_hashes as usize) {
         Ok(matches) => matches,
         Err(err) => {
             eprintln!(
