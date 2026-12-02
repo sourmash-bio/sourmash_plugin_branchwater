@@ -21,7 +21,7 @@ def test_installed(runtmp):
     with pytest.raises(utils.SourmashCommandFailed):
         runtmp.sourmash("scripts", "fastmultigather")
 
-    assert "usage:  fastmultigather" in runtmp.last_result.err
+    assert "fastmultigather [-h]" in runtmp.last_result.err
 
 
 def test_simple(runtmp, zip_against):

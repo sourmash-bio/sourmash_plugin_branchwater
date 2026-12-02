@@ -16,7 +16,7 @@ def test_installed(runtmp):
     with pytest.raises(utils.SourmashCommandFailed):
         runtmp.sourmash("scripts", "fastgather")
 
-    assert "usage:  fastgather" in runtmp.last_result.err
+    assert "fastgather [-h]" in runtmp.last_result.err
 
 
 def test_simple(
