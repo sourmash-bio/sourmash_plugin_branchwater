@@ -44,7 +44,7 @@ def test_installed(runtmp):
     with pytest.raises(utils.SourmashCommandFailed):
         runtmp.sourmash("scripts", "manysketch")
 
-    assert "usage:  manysketch" in runtmp.last_result.err
+    assert "manysketch [-h]" in runtmp.last_result.err
 
 
 def test_manysketch_simple(runtmp):

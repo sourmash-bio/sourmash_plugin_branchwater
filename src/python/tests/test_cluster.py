@@ -9,7 +9,7 @@ def test_installed(runtmp):
     with pytest.raises(utils.SourmashCommandFailed):
         runtmp.sourmash("scripts", "cluster")
 
-    assert "usage:  cluster" in runtmp.last_result.err
+    assert "cluster [-h]" in runtmp.last_result.err
 
 
 def test_cluster_help(runtmp):
@@ -20,7 +20,7 @@ def test_cluster_help(runtmp):
     out = runtmp.last_result.out
     print(out)
 
-    assert "usage:  cluster" in out
+    assert "cluster [-h]" in out
     assert "positional arguments:" in out
     assert "options:" in out
 
