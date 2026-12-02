@@ -913,6 +913,12 @@ class Branchwater_Readgather(CommandLinePlugin):
             action="store_true",
             help="print the name of each record that has matches",
         )
+        p.add_argument(
+            "--max-cache-memory",
+            default=4,
+            type=float,
+            help="maximum memory (in GB) for caching matched reference sketches; least recently used sketches are discarded beyond this (default: 4)",
+        )
 
     def main(self, args):
         print_version()
@@ -936,6 +942,7 @@ class Branchwater_Readgather(CommandLinePlugin):
             args.moltype,
             args.output_gather,
             args.verbose,
+            int(args.max_cache_memory * 1e9),
         )
         if status == 0:
             notify(f"...readgather is done! gather results in '{args.output_gather}'")
