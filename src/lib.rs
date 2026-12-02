@@ -22,6 +22,7 @@ mod manysearch_rocksdb;
 mod manysketch;
 mod multisearch;
 mod pairwise;
+mod readgather;
 pub mod search_significance;
 mod singlesketch;
 
@@ -367,6 +368,37 @@ fn do_cluster(
     }
 }
 
+#[pyfunction]
+#[allow(clippy::too_many_arguments)]
+#[pyo3(signature = (query_filename, index, input_moltype, threshold_hashes, ksize, scaled, moltype, output))]
+fn do_readgather(
+    query_filename: String,
+    index: String,
+    input_moltype: String,
+    threshold_hashes: u64,
+    ksize: u32,
+    scaled: u32,
+    moltype: String,
+    output: String,
+) -> anyhow::Result<u8> {
+    match readgather::readgather(
+        query_filename,
+        index,
+        input_moltype,
+        threshold_hashes,
+        ksize,
+        scaled,
+        moltype,
+        output,
+    ) {
+        Ok(_) => Ok(0),
+        Err(e) => {
+            eprintln!("Error: {e}");
+            Ok(1)
+        }
+    }
+}
+
 /// Module interface for the `sourmash_plugin_branchwater` extension module.
 
 #[pymodule]
@@ -382,6 +414,7 @@ fn sourmash_plugin_branchwater(_py: Python, m: &Bound<'_, PyModule>) -> PyResult
     m.add_function(wrap_pyfunction!(do_pairwise, m)?)?;
     m.add_function(wrap_pyfunction!(do_cluster, m)?)?;
     m.add_function(wrap_pyfunction!(do_singlesketch, m)?)?;
+    m.add_function(wrap_pyfunction!(do_readgather, m)?)?;
 
     Ok(())
 }
