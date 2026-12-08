@@ -59,6 +59,7 @@ pub fn template_minhash_btree(
     hash_function: HashFunctions,
     track_abundance: bool,
 ) -> KmerMinHashBTree {
+    // handle protein ksize conversion if needed
     let sketch_k = sketch_ksize(ksize, &hash_function);
     KmerMinHashBTree::new(
         scaled,
@@ -303,7 +304,7 @@ impl BuildRecord {
             ksize: record.ksize(),
             moltype: record.moltype().to_string(),
             num: *record.num(),
-            scaled: *record.scaled() as u32,
+            scaled: *record.scaled(),
             with_abundance: record.with_abundance(),
             ..Self::default_dna() // ignore remaining fields
         }
@@ -326,7 +327,7 @@ impl BuildRecord {
 
         if let Some(scaled) = selection.scaled() {
             // num sigs have self.scaled = 0, don't include them
-            valid = valid && self.scaled != 0 && self.scaled <= scaled as u32;
+            valid = valid && self.scaled != 0 && self.scaled <= scaled;
         }
 
         if let Some(num) = selection.num() {
@@ -834,7 +835,7 @@ impl BuildCollection {
         // Construct ComputeParameters.
         let cp = ComputeParameters::builder()
             .ksizes(vec![adjusted_ksize])
-            .scaled(record.scaled as u32)
+            .scaled(record.scaled)
             .protein(record.moltype == "protein")
             .dna(record.moltype == "DNA")
             .dayhoff(record.moltype == "dayhoff")
