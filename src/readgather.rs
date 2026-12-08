@@ -1,10 +1,9 @@
 use anyhow::{Result, bail};
+use camino::Utf8PathBuf;
 use needletail::parse_fastx_file;
 use rayon::prelude::*;
-use sourmash::selection::Selection;
-// use sourmash::encodings::HashFunctions;
-use camino::Utf8PathBuf;
 use sourmash::index::revindex::{RevIndex, RevIndexOps};
+use sourmash::selection::Selection;
 use sourmash::signature::SigsTrait;
 use sourmash::sketch::minhash::{KmerMinHash, KmerMinHashBTree};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -16,13 +15,6 @@ use crate::utils::{
     BranchwaterGatherResult, build_selection, csvwriter_thread, is_revindex_database,
 };
 
-// currently just straightforward record --> sketch --> gather using RocksDB
-// other ideas/to do:
-// - add full-file (lower resolution) prefetch first, to reduce search space
-// - add back in-memory gather?
-// - write function to filter fasta entries for those with matches (or those without); write to file
-// - could use that with this structure for charcoal decontam or other functions
-
 #[allow(clippy::too_many_arguments)]
 pub fn readgather(
     query_filename: String,
@@ -33,24 +25,18 @@ pub fn readgather(
     scaled: u32,
     moltype: String,
     output: String,
+    verbose: bool,
 ) -> Result<()> {
-    let index_path = Utf8PathBuf::from(index.clone());
+    let index_path = Utf8PathBuf::from(index.as_str());
 
     if !is_revindex_database(&index_path) {
         bail!("'{}' is not a valid RevIndex database", index_path);
     }
 
     // Open database once
-    let db = match RevIndex::open(index, true, None) {
-        Ok(db) => db,
-        Err(e) => {
-            return Err(anyhow::anyhow!(
-                "cannot open RocksDB database. Error is: {}",
-                e
-            ));
-        }
-    };
-    println!("Loaded DB");
+    let db = RevIndex::open(index, true, None)
+        .map_err(|e| anyhow::anyhow!("cannot open RocksDB database. Error is: {}", e))?;
+    eprintln!("Loaded DB");
 
     let selection = build_selection(ksize as u8, Some(scaled), &moltype);
 
@@ -92,51 +78,47 @@ pub fn readgather(
         );
     }
 
-    // grab scaled from the database.
+    // the requested scaled must be at least as large as the database scaled.
     let (_, max_db_scaled) = db
         .collection()
         .min_max_scaled()
         .expect("no records in db?!");
-
-    let selection_scaled: u32 = match selection.scaled() {
-        Some(scaled) => {
-            if *max_db_scaled > scaled {
-                return Err(anyhow::anyhow!(
-                    "Error: database scaled is higher than requested scaled"
-                ));
-            }
+    if *max_db_scaled > scaled {
+        bail!(
+            "database scaled ({}) is higher than requested scaled ({})",
+            max_db_scaled,
             scaled
-        }
-        None => {
-            eprintln!("Setting scaled={} from the database", *max_db_scaled);
-            *max_db_scaled
-        }
-    };
+        );
+    }
 
-    let mut set_selection = selection;
-    set_selection.set_scaled(selection_scaled);
-
-    let (n_processed, n_failed_records, n_matched_gathers) = fastmultigather_fasta_rocksdb_obj(
+    let counts = readgather_obj(
         query_filename.as_str(),
         &db,
-        &set_selection,
+        &selection,
         add_method,
         threshold_hashes,
         output,
+        verbose,
     )?;
 
-    println!("DONE. Processed {} records total.", n_processed);
+    println!("DONE. Processed {} records total.", counts.processed);
 
-    if n_failed_records > 0 {
+    if counts.read_or_sketch_failed > 0 {
         eprintln!(
-            "WARNING: {} records could not be queried. See error messages above.",
-            n_failed_records
+            "WARNING: {} records could not be read or sketched. See error messages above.",
+            counts.read_or_sketch_failed
+        );
+    }
+    if counts.gather_failed > 0 {
+        eprintln!(
+            "WARNING: gather failed for {} records. See error messages above.",
+            counts.gather_failed
         );
     }
 
     eprintln!(
         "Found gather results for {}/{} records.",
-        n_matched_gathers, n_processed,
+        counts.matched, counts.processed,
     );
 
     Ok(())
@@ -165,14 +147,29 @@ enum RecordOutcome {
     GatherFailed,
 }
 
-pub(crate) fn fastmultigather_fasta_rocksdb_obj(
+/// Record counts from a readgather run.
+struct ReadgatherCounts {
+    /// Records that were sketched and searched (including gather failures).
+    processed: usize,
+    /// Records that could not be parsed from the file or sketched.
+    read_or_sketch_failed: usize,
+    /// Records that were sketched, but gather returned an error.
+    gather_failed: usize,
+    /// Records with at least one gather match.
+    matched: usize,
+}
+
+/// Sketch and gather each record in `query_filename` against `db`, writing
+/// results to `output`.
+fn readgather_obj(
     query_filename: &str,
     db: &RevIndex,
     selection: &Selection,
     add_method: AddSeqMethod,
     threshold_hashes: u64,
     output: String,
-) -> Result<(usize, usize, usize)> {
+    verbose: bool,
+) -> Result<ReadgatherCounts> {
     // Set up a multi-producer, single-consumer channel.
     let (send, recv) =
         std::sync::mpsc::sync_channel::<BranchwaterGatherResult>(rayon::current_num_threads());
@@ -182,7 +179,8 @@ pub(crate) fn fastmultigather_fasta_rocksdb_obj(
 
     // Atomic counters for tracking progress and failures.
     let processed_records = AtomicUsize::new(0);
-    let failed_records = AtomicUsize::new(0);
+    let read_or_sketch_failed = AtomicUsize::new(0);
+    let gather_failed = AtomicUsize::new(0);
     let matched_gathers = AtomicUsize::new(0);
 
     // Extract and validate the required fields from `Selection` using `expect`.
@@ -221,7 +219,9 @@ pub(crate) fn fastmultigather_fasta_rocksdb_obj(
                     RecordOutcome::Gathered(results) => {
                         processed_records.fetch_add(1, Ordering::SeqCst);
                         if !results.is_empty() {
-                            eprintln!("Matches found for record: {}", record.name);
+                            if verbose {
+                                eprintln!("Matches found for record: {}", record.name);
+                            }
                             matched_gathers.fetch_add(1, Ordering::SeqCst);
                             for result in results {
                                 if let Err(err) = send.send(result) {
@@ -232,9 +232,10 @@ pub(crate) fn fastmultigather_fasta_rocksdb_obj(
                     }
                     RecordOutcome::GatherFailed => {
                         processed_records.fetch_add(1, Ordering::SeqCst);
+                        gather_failed.fetch_add(1, Ordering::SeqCst);
                     }
                     RecordOutcome::SketchFailed => {
-                        failed_records.fetch_add(1, Ordering::SeqCst);
+                        read_or_sketch_failed.fetch_add(1, Ordering::SeqCst);
                     }
                 }
             });
@@ -247,9 +248,7 @@ pub(crate) fn fastmultigather_fasta_rocksdb_obj(
     while let Some(record_result) = reader.next() {
         match record_result {
             Ok(record) => {
-                let name = std::str::from_utf8(record.id())
-                    .expect("record.id() contains invalid UTF-8")
-                    .to_string();
+                let name = String::from_utf8_lossy(record.id()).into_owned();
                 let seq = record.seq().into_owned();
                 batch_bp += seq.len();
                 batch.push(QueryRecord { name, seq });
@@ -262,7 +261,7 @@ pub(crate) fn fastmultigather_fasta_rocksdb_obj(
             }
             Err(err) => {
                 eprintln!("Error processing record in {}: {:?}", query_filename, err);
-                failed_records.fetch_add(1, Ordering::SeqCst);
+                read_or_sketch_failed.fetch_add(1, Ordering::SeqCst);
             }
         }
     }
@@ -274,17 +273,19 @@ pub(crate) fn fastmultigather_fasta_rocksdb_obj(
     drop(send); // Close the sender to signal the thread to finish.
     thrd.join().expect("Unable to join CSV writer thread.");
 
-    // Gather final stats.
-    let n_processed = processed_records.load(Ordering::SeqCst);
-    let n_failed_records = failed_records.load(Ordering::SeqCst);
-    let n_matched_gathers = matched_gathers.load(Ordering::SeqCst);
+    let counts = ReadgatherCounts {
+        processed: processed_records.load(Ordering::SeqCst),
+        read_or_sketch_failed: read_or_sketch_failed.load(Ordering::SeqCst),
+        gather_failed: gather_failed.load(Ordering::SeqCst),
+        matched: matched_gathers.load(Ordering::SeqCst),
+    };
 
-    if n_processed == 0 {
+    if counts.processed == 0 {
         Err(anyhow::anyhow!(
-            "No records were processed from the FASTA file."
+            "No records were processed from the FASTA/FASTQ file."
         ))
     } else {
-        Ok((n_processed, n_failed_records, n_matched_gathers))
+        Ok(counts)
     }
 }
 

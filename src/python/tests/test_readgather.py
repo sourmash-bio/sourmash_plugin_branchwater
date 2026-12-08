@@ -199,6 +199,26 @@ def test_simple(runtmp, db, capfd):
     )
 
 
+def test_verbose(runtmp, db, capfd):
+    # per-record match messages are only printed with -v/--verbose
+    query = get_test_data(READS)
+    g_output = runtmp.output("out.csv")
+
+    runtmp.sourmash(
+        "scripts", "readgather", query, db, "-o", g_output, "-s", str(SCALED)
+    )
+    captured = capfd.readouterr()
+    assert "Matches found for record" not in captured.err
+
+    runtmp.sourmash(
+        "scripts", "readgather", query, db, "-o", g_output, "-s", str(SCALED), "-v"
+    )
+    captured = capfd.readouterr()
+    assert captured.err.count("Matches found for record") == len(EXPECTED_MATCHES)
+    for read in EXPECTED_MATCHES:
+        assert f"Matches found for record: {read} " in captured.err
+
+
 def test_simple_output_values(runtmp, db):
     # check output columns for the reads
     query = get_test_data(READS)
@@ -357,7 +377,7 @@ def test_explicit_higher_scaled(runtmp, db):
 
 
 def test_default_scaled_lower_than_db_fails(runtmp, db_factory, capfd):
-    # the default --scaled is 1000; a database built at a higher scaled
+    # the default --scaled is 100; a database built at a higher scaled
     # can't be searched at that resolution.
     db = db_factory(scaled=10000)
     query = get_test_data(READS)
@@ -367,7 +387,9 @@ def test_default_scaled_lower_than_db_fails(runtmp, db_factory, capfd):
         runtmp.sourmash("scripts", "readgather", query, db, "-o", g_output)
 
     captured = capfd.readouterr()
-    assert "database scaled is higher than requested scaled" in captured.err
+    assert (
+        "database scaled (10000) is higher than requested scaled (100)" in captured.err
+    )
 
 
 def test_scaled_lower_than_db_fails(runtmp, db, capfd):
@@ -379,7 +401,10 @@ def test_scaled_lower_than_db_fails(runtmp, db, capfd):
         runtmp.sourmash("scripts", "readgather", query, db, "-o", g_output, "-s", "1")
 
     captured = capfd.readouterr()
-    assert "database scaled is higher than requested scaled" in captured.err
+    assert (
+        f"database scaled ({SCALED}) is higher than requested scaled (1)"
+        in captured.err
+    )
 
 
 def test_ksize_not_in_db(runtmp, db, capfd):

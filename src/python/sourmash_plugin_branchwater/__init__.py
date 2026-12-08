@@ -885,9 +885,12 @@ class Branchwater_Readgather(CommandLinePlugin):
         p.add_argument(
             "-s",
             "--scaled",
-            default=1000,
+            default=100,
             type=int,
-            help="scaled factor at which to do comparisons (default: 10)",
+            help="scaled factor at which to do comparisons (default: 100). "
+            "Short reads have few k-mers, so we recommend --scaled 10 for "
+            "short-read data; long reads can use a higher scaled (e.g. 100 or more). "
+            "Must be at least the database scaled.",
         )
         p.add_argument(
             "-m",
@@ -902,6 +905,12 @@ class Branchwater_Readgather(CommandLinePlugin):
             default=0,
             type=int,
             help="number of cores to use (default is all available)",
+        )
+        p.add_argument(
+            "-v",
+            "--verbose",
+            action="store_true",
+            help="print the name of each record that has matches",
         )
 
     def main(self, args):
@@ -925,6 +934,7 @@ class Branchwater_Readgather(CommandLinePlugin):
             args.scaled,
             args.moltype,
             args.output_gather,
+            args.verbose,
         )
         if status == 0:
             notify(f"...readgather is done! gather results in '{args.output_gather}'")
