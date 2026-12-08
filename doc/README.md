@@ -385,6 +385,17 @@ contains protein sequences.
 overlapping hashes for reporting a match. Use `-v/--verbose` to print
 the name of each record that has matches.
 
+`readgather` keeps the reference sketches that records match in an
+in-memory cache, so each reference only needs to be loaded from the
+index once rather than once per matching record. `--max-cache-memory`
+(in GB, default 4) limits the size of this cache; when it is full, the
+least recently used sketches are discarded and reloaded if they match
+again. Each cached sketch takes about 8 bytes per hash at the search
+scaled, e.g. roughly 4 MB for a 5 Mbp genome at `-s 10`. A summary of
+cache hits, loads, and evictions is printed at the end of the run; if
+you see many evictions, raising `--max-cache-memory` will speed things
+up.
+
 #### Output files for `readgather`
 
 `readgather` outputs one gather CSV, specified with `-o/--output-gather`,

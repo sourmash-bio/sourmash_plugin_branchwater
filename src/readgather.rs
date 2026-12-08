@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use crate::utils::buildutils::{
     AddSeqMethod, add_seq_method, add_seq_to_sketch, template_minhash_btree,
 };
+use crate::utils::revindex_gather::{MatchSketchCache, gather_with_cache};
 use crate::utils::{
     BranchwaterGatherResult, build_selection, csvwriter_thread, is_revindex_database,
 };
@@ -26,6 +27,7 @@ pub fn readgather(
     moltype: String,
     output: String,
     verbose: bool,
+    max_cache_bytes: u64,
 ) -> Result<()> {
     let index_path = Utf8PathBuf::from(index.as_str());
 
@@ -99,6 +101,7 @@ pub fn readgather(
         threshold_hashes,
         output,
         verbose,
+        max_cache_bytes,
     )?;
 
     println!("DONE. Processed {} records total.", counts.processed);
@@ -161,6 +164,7 @@ struct ReadgatherCounts {
 
 /// Sketch and gather each record in `query_filename` against `db`, writing
 /// results to `output`.
+#[allow(clippy::too_many_arguments)]
 fn readgather_obj(
     query_filename: &str,
     db: &RevIndex,
@@ -169,6 +173,7 @@ fn readgather_obj(
     threshold_hashes: u64,
     output: String,
     verbose: bool,
+    max_cache_bytes: u64,
 ) -> Result<ReadgatherCounts> {
     // Set up a multi-producer, single-consumer channel.
     let (send, recv) =
@@ -198,6 +203,9 @@ fn readgather_obj(
         selection.abund().unwrap_or(true),
     );
 
+    // Match sketches, loaded on first use and shared across threads.
+    let match_cache = MatchSketchCache::new(db, scaled, max_cache_bytes);
+
     // Open the FASTA/FASTQ file reader.
     let mut reader = parse_fastx_file(query_filename)
         .map_err(|err| anyhow::anyhow!("Error opening file {}: {:?}", query_filename, err))?;
@@ -211,6 +219,7 @@ fn readgather_obj(
                     record,
                     query_filename,
                     db,
+                    &match_cache,
                     selection,
                     &mh_template,
                     add_method,
@@ -294,6 +303,16 @@ fn readgather_obj(
     drop(send); // Close the sender to signal the thread to finish.
     thrd.join().expect("Unable to join CSV writer thread.");
 
+    let cache_stats = match_cache.stats();
+    eprintln!(
+        "Match sketch cache: {} hits, {} loads, {} evictions; {} sketches ({:.1} MB) cached at end.",
+        cache_stats.hits,
+        cache_stats.misses,
+        cache_stats.evictions,
+        cache_stats.entries,
+        cache_stats.bytes as f64 / 1e6,
+    );
+
     let counts = ReadgatherCounts {
         processed: processed_records.load(Ordering::SeqCst),
         read_or_sketch_failed: read_or_sketch_failed.load(Ordering::SeqCst),
@@ -311,10 +330,12 @@ fn readgather_obj(
 }
 
 /// Sketch a single record and gather it against the database.
+#[allow(clippy::too_many_arguments)]
 fn gather_record(
     record: &QueryRecord,
     query_filename: &str,
     db: &RevIndex,
+    match_cache: &MatchSketchCache,
     selection: &Selection,
     mh_template: &KmerMinHashBTree,
     add_method: AddSeqMethod,
@@ -333,16 +354,8 @@ fn gather_record(
     }
     let query_mh = KmerMinHash::from(build_mh);
 
-    // Prepare gather counters.
-    let cg = db.prepare_gather_counters(&query_mh, None);
-
-    // Perform the gather operation.
-    let matches = match db.gather(
-        cg,
-        threshold_hashes as usize,
-        &query_mh,
-        Some(selection.clone()),
-    ) {
+    // Perform the gather operation, with cached match sketches.
+    let matches = match gather_with_cache(db, match_cache, &query_mh, threshold_hashes as usize) {
         Ok(matches) => matches,
         Err(err) => {
             eprintln!(
