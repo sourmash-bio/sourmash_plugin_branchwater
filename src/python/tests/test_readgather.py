@@ -377,7 +377,7 @@ def test_explicit_higher_scaled(runtmp, db):
 
 
 def test_default_scaled_lower_than_db_fails(runtmp, db_factory, capfd):
-    # the default --scaled is 100; a database built at a higher scaled
+    # the default --scaled is 1000; a database built at a higher scaled
     # can't be searched at that resolution.
     db = db_factory(scaled=10000)
     query = get_test_data(READS)
@@ -388,7 +388,7 @@ def test_default_scaled_lower_than_db_fails(runtmp, db_factory, capfd):
 
     captured = capfd.readouterr()
     assert (
-        "database scaled (10000) is higher than requested scaled (100)" in captured.err
+        "database scaled (10000) is higher than requested scaled (1000)" in captured.err
     )
 
 

@@ -885,9 +885,10 @@ class Branchwater_Readgather(CommandLinePlugin):
         p.add_argument(
             "-s",
             "--scaled",
-            default=100,
+            default=1000,
             type=int,
-            help="scaled factor at which to do comparisons (default: 100). "
+            help="scaled factor at which to do comparisons (default: 1000, to match "
+            "most published sourmash databases). "
             "Short reads have few k-mers, so we recommend --scaled 10 for "
             "short-read data; long reads can use a higher scaled (e.g. 100 or more). "
             "Must be at least the database scaled.",

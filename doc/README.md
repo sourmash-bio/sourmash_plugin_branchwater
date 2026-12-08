@@ -370,8 +370,9 @@ in parallel, so memory use stays bounded for large files.
 
 The database must be a RocksDB index built with `index` (see
 [Running `index`](#Running-index)), and `-k/--ksize` and
-`-m/--moltype` must match the index. `--scaled` (default 100) must be
-at least as large as the scaled of the index. Short reads contain few
+`-m/--moltype` must match the index. `--scaled` (default 1000, to match
+most published sourmash databases) must be at least as large as the
+scaled of the index. Short reads contain few
 k-mers, so we recommend building the index with `--scaled 10` and
 using `-s 10` for short-read data; long reads or contigs can use a
 higher scaled (e.g. 100 or more).
