@@ -241,33 +241,54 @@ fn readgather_obj(
             });
     };
 
-    // Main loop: read records serially into batches, then gather each batch
-    // in parallel.
-    let mut batch: Vec<QueryRecord> = Vec::with_capacity(BATCH_MAX_RECORDS);
-    let mut batch_bp: usize = 0;
-    while let Some(record_result) = reader.next() {
-        match record_result {
-            Ok(record) => {
-                let name = String::from_utf8_lossy(record.id()).into_owned();
-                let seq = record.seq().into_owned();
-                batch_bp += seq.len();
-                batch.push(QueryRecord { name, seq });
+    // Read records into batches on a separate thread, so the next batch is
+    // read while the current one is gathered in parallel. The rendezvous
+    // channel means at most two batches are in memory: the one being gathered
+    // and the next one, waiting to be handed over.
+    let (batch_send, batch_recv) = std::sync::mpsc::sync_channel::<Vec<QueryRecord>>(0);
+    std::thread::scope(|scope| {
+        let read_or_sketch_failed = &read_or_sketch_failed;
+        let reader_thread = scope.spawn(move || {
+            let mut batch: Vec<QueryRecord> = Vec::with_capacity(BATCH_MAX_RECORDS);
+            let mut batch_bp: usize = 0;
+            while let Some(record_result) = reader.next() {
+                match record_result {
+                    Ok(record) => {
+                        let name = String::from_utf8_lossy(record.id()).into_owned();
+                        let seq = record.seq().into_owned();
+                        batch_bp += seq.len();
+                        batch.push(QueryRecord { name, seq });
 
-                if batch.len() >= BATCH_MAX_RECORDS || batch_bp >= BATCH_MAX_BP {
-                    process_batch(&batch);
-                    batch.clear();
-                    batch_bp = 0;
+                        if batch.len() >= BATCH_MAX_RECORDS || batch_bp >= BATCH_MAX_BP {
+                            let full = std::mem::replace(
+                                &mut batch,
+                                Vec::with_capacity(BATCH_MAX_RECORDS),
+                            );
+                            batch_bp = 0;
+                            if batch_send.send(full).is_err() {
+                                return; // receiver is gone; stop reading.
+                            }
+                        }
+                    }
+                    Err(err) => {
+                        eprintln!("Error processing record in {}: {:?}", query_filename, err);
+                        read_or_sketch_failed.fetch_add(1, Ordering::SeqCst);
+                    }
                 }
             }
-            Err(err) => {
-                eprintln!("Error processing record in {}: {:?}", query_filename, err);
-                read_or_sketch_failed.fetch_add(1, Ordering::SeqCst);
+            if !batch.is_empty() {
+                let _ = batch_send.send(batch);
             }
+            // batch_send is dropped here, ending the loop below.
+        });
+
+        for batch in batch_recv {
+            process_batch(&batch);
         }
-    }
-    if !batch.is_empty() {
-        process_batch(&batch);
-    }
+        reader_thread
+            .join()
+            .expect("Unable to join FASTA/FASTQ reader thread.");
+    });
 
     // Cleanup and join the writer thread.
     drop(send); // Close the sender to signal the thread to finish.
