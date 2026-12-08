@@ -8,6 +8,7 @@
 | `singlesketch` | Sketch a single sample | [link](#Running-singlesketch)
 | `fastgather` | Multithreaded `gather` of **one** metagenome against a database| [link](#Running-fastgather)
 | `fastmultigather` | Multithreaded `gather` of **multiple** metagenomes against a database | [link](#Running-fastmultigather)
+| `readgather` | Multithreaded `gather` of **each record** in a FASTA/FASTQ file against a RocksDB index | [link](#Running-readgather)
 | `manysearch` | Multithreaded containment search for many query genomes in many large metagenomes | [link](#Running-manysearch)
 | `multisearch` | Multithreaded comparison of multiple sketches, in memory | [link](#Running-multisearch-and-pairwise)
 | `pairwise` | Multithreaded pairwise comparison of multiple sketches, in memory | [link](#Running-multisearch-and-pairwise)
@@ -42,6 +43,7 @@ sourmash supports a variety of different storage formats for sketches (see [sour
 | `manysketch`     | CSV with input fasta/fastq paths (details below)    | _produces_ Zip database |
 | `gather`     | Single metagenome in sig, zip, or pathlist     | Zip or pathlist |
 | `fastmultigather` | Multiple metagenomes in sig, zip, or pathlist | Zip, pathlist, or rocksdb index |
+| `readgather` | FASTA/FASTQ file (may be gzipped) | rocksdb index |
 | `manysearch` | Multiple genomes in sig, zip, or pathlist | Zip, pathlist, or rocksdb index |
 | `multisearch` | Multiple sketches in sig, zip, or pathlist | Multiple sketches in sig, zip, or pathlist |
 | `pairwise` | Multiple sketches in sig, zip, or pathlist | N/A |
@@ -349,6 +351,47 @@ further analysis.
   the results from the other query. The behavior here is undefined in
   practice, because of multithreading: we don't know what queries will
   be executed when or files will be written first.
+
+### Running `readgather`
+
+`readgather` sketches each record (e.g. each read or contig) in a
+FASTA/FASTQ file and runs `gather` on it against a RocksDB index,
+outputting a CSV with the matches for every record:
+```
+sourmash scripts readgather reads.fq.gz database.rocksdb -k 31 -s 10 -o results.csv --cores 4
+```
+
+This gives the same results as sketching each record with
+`manysketch --singleton` (with `abund`, since `readgather` tracks
+k-mer abundance) and then running `fastmultigather` on those
+sketches against the same RocksDB index, but without writing the
+per-record sketches to disk. Records are read in batches and gathered
+in parallel, so memory use stays bounded for large files.
+
+The database must be a RocksDB index built with `index` (see
+[Running `index`](#Running-index)), and `-k/--ksize` and
+`-m/--moltype` must match the index. `--scaled` (default 100) must be
+at least as large as the scaled of the index. Short reads contain few
+k-mers, so we recommend building the index with `--scaled 10` and
+using `-s 10` for short-read data; long reads or contigs can use a
+higher scaled (e.g. 100 or more).
+
+For `-m protein`, `dayhoff`, or `hp`, DNA input is translated into
+amino acids before sketching; use `-I protein` if the input file
+contains protein sequences.
+
+`-t/--threshold-hashes` (default 4) sets the minimum number of
+overlapping hashes for reporting a match. Use `-v/--verbose` to print
+the name of each record that has matches.
+
+#### Output files for `readgather`
+
+`readgather` outputs one gather CSV, specified with `-o/--output-gather`,
+with the same columns as `fastmultigather`. `query_name` is the record
+header and `query_filename` is the FASTA/FASTQ file. Records with no
+matches are not included in the output. Unlike `fastmultigather` on a
+database of sketches, `readgather` does not output prefetch files or
+matched hashes.
 
 ### Running `manysearch`
 

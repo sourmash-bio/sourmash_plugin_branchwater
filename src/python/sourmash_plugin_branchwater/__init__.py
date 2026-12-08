@@ -922,7 +922,7 @@ class Branchwater_Readgather(CommandLinePlugin):
         num_threads = set_thread_pool(args.cores)
 
         notify(
-            f"gathering all sketches in '{args.query_fastx}' against '{args.against_paths}' using {num_threads} threads"
+            f"gathering each record in '{args.query_fastx}' against '{args.against_paths}' using {num_threads} threads"
         )
         super().main(args)
         status = sourmash_plugin_branchwater.do_readgather(

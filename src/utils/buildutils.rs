@@ -13,6 +13,7 @@ use sourmash::manifest::Record;
 use sourmash::selection::Selection;
 use sourmash::signature::Signature;
 use sourmash::signature::SigsTrait;
+use sourmash::sketch::minhash::KmerMinHashBTree;
 use std::collections::HashMap;
 use std::collections::HashSet;
 use std::fmt::Display;
@@ -24,8 +25,6 @@ use std::ops::Index;
 use std::str::FromStr;
 use zip::CompressionMethod;
 use zip::write::{FileOptions, ZipWriter};
-
-use sourmash::sketch::minhash::KmerMinHashBTree;
 
 //
 // Helpers for sketching sequences, shared by sketch building and
