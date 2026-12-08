@@ -311,8 +311,6 @@ fn gather_record(
         return RecordOutcome::SketchFailed;
     }
     let query_mh = KmerMinHash::from(build_mh);
-    let query_md5 = query_mh.md5sum();
-    let n_unique_kmers = query_mh.n_unique_kmers();
 
     // Prepare gather counters.
     let cg = db.prepare_gather_counters(&query_mh, None);
@@ -333,6 +331,14 @@ fn gather_record(
             return RecordOutcome::GatherFailed;
         }
     };
+
+    // Most records have no matches; only compute query info needed for
+    // output rows when there are results to write.
+    if matches.is_empty() {
+        return RecordOutcome::Gathered(vec![]);
+    }
+    let query_md5 = query_mh.md5sum();
+    let n_unique_kmers = query_mh.n_unique_kmers();
 
     let results = matches
         .into_iter()
