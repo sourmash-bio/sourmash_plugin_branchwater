@@ -844,3 +844,99 @@ class Branchwater_Cluster(CommandLinePlugin):
             notify(f"...clustering is done! results in '{args.output}'")
             notify(f"                       cluster counts in '{args.cluster_sizes}'")
         return status
+
+
+class Branchwater_Readgather(CommandLinePlugin):
+    command = "readgather"
+    description = "gather each record in a FASTA/FASTQ file against a RocksDB index"
+
+    def __init__(self, p):
+        super().__init__(p)
+        p.add_argument("query_fastx", help="FASTA or FASTQ file (may be gzipped)")
+        p.add_argument("against_paths", help="RocksDB index of sketches")
+        p.add_argument(
+            "-I",
+            "--input-moltype",
+            "--input-molecule-type",
+            choices=["DNA", "dna", "protein"],
+            default="DNA",
+            help="molecule type of input sequence (DNA or protein)",
+        )
+        p.add_argument(
+            "-o",
+            "--output-gather",
+            required=True,
+            help="save gather output (minimum metagenome cover) to this file",
+        )
+        p.add_argument(
+            "-t",
+            "--threshold-hashes",
+            default=4,
+            type=float,
+            help="threshold in hashes, for reporting matches (default: 4)",
+        )
+        p.add_argument(
+            "-k",
+            "--ksize",
+            default=31,
+            type=int,
+            help="k-mer size at which to do comparisons (default: 31)",
+        )
+        p.add_argument(
+            "-s",
+            "--scaled",
+            default=1000,
+            type=int,
+            help="scaled factor at which to do comparisons (default: 1000, to match "
+            "most published sourmash databases). "
+            "Short reads have few k-mers, so we recommend --scaled 10 for "
+            "short-read data; long reads can use a higher scaled (e.g. 100 or more). "
+            "Must be at least the database scaled.",
+        )
+        p.add_argument(
+            "-m",
+            "--moltype",
+            default="DNA",
+            choices=["DNA", "protein", "dayhoff", "hp", "skipm1n3", "skipm2n3"],
+            help="molecule type for search (DNA, protein, dayhoff, hp, skipm1n3, or skipm2n3; default DNA)",
+        )
+        p.add_argument(
+            "-c",
+            "--cores",
+            default=0,
+            type=int,
+            help="number of cores to use (default is all available)",
+        )
+        p.add_argument(
+            "-v",
+            "--verbose",
+            action="store_true",
+            help="print the name of each record that has matches",
+        )
+
+    def main(self, args):
+        print_version()
+        notify(
+            f"ksize: {args.ksize} / scaled: {args.scaled} / moltype: {args.moltype} / threshold hashes: {args.threshold_hashes}"
+        )
+
+        num_threads = set_thread_pool(args.cores)
+
+        notify(
+            f"gathering each record in '{args.query_fastx}' against '{args.against_paths}' using {num_threads} threads"
+        )
+        super().main(args)
+        status = sourmash_plugin_branchwater.do_readgather(
+            args.query_fastx,
+            args.against_paths,
+            args.input_moltype,
+            int(args.threshold_hashes),
+            args.ksize,
+            args.scaled,
+            args.moltype,
+            args.output_gather,
+            args.verbose,
+        )
+        if status == 0:
+            notify(f"...readgather is done! gather results in '{args.output_gather}'")
+        return status
