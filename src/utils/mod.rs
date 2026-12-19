@@ -36,6 +36,7 @@ pub mod multicollection;
 pub use multicollection::{MultiCollection, SmallSignature};
 
 pub mod buildutils;
+pub mod revindex_gather;
 use buildutils::{BuildCollection, BuildManifest};
 
 /// Structure to hold overlap information from comparisons.
