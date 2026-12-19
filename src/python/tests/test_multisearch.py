@@ -21,7 +21,7 @@ def test_installed(runtmp):
     with pytest.raises(utils.SourmashCommandFailed):
         runtmp.sourmash("scripts", "multisearch")
 
-    assert "usage:  multisearch" in runtmp.last_result.err
+    assert "multisearch [-h]" in runtmp.last_result.err
 
 
 def test_simple_no_ani(runtmp, zip_query, zip_db):

@@ -17,7 +17,7 @@ def test_installed(runtmp):
     with pytest.raises(utils.SourmashCommandFailed):
         runtmp.sourmash("scripts", "pairwise")
 
-    assert "usage:  pairwise" in runtmp.last_result.err
+    assert "pairwise [-h]" in runtmp.last_result.err
 
 
 def test_on_dir(runtmp, capfd):
