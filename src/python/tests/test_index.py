@@ -12,7 +12,7 @@ def test_installed(runtmp):
     with pytest.raises(utils.SourmashCommandFailed):
         runtmp.sourmash("scripts", "index")
 
-    assert "usage:  index" in runtmp.last_result.err
+    assert "index [-h]" in runtmp.last_result.err
 
 
 def test_index(runtmp, toggle_internal_storage):
