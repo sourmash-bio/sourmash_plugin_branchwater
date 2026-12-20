@@ -845,3 +845,71 @@ def test_pairwise_abund(runtmp):
 
     val = list(df["cosine"])[0]
     assert round(val, 2) == round(0.04657041646857960, 2)
+
+    # value from `sourmash compare --abundance-bray-curtis` (sourmash#3941)
+    # and from a direct sum over the two hash:abundance dictionaries
+    val = list(df["braycurtis"])[0]
+    assert round(val, 6) == round(0.1544661619505455, 6)
+
+
+def test_pairwise_abund_write_all(runtmp):
+    # self-comparisons have Bray-Curtis similarity 1
+    sigs = get_test_data("metag-sigs.sig.zip")
+    output = runtmp.output("out.csv")
+
+    runtmp.sourmash(
+        "scripts", "pairwise", sigs, "--calc-abund", "--write-all", "-o", output
+    )
+
+    df = pandas.read_csv(output)
+    assert len(df) == 3
+    self_rows = df[df["query_name"] == df["match_name"]]
+    assert list(self_rows["braycurtis"]) == [1.0, 1.0]
+    off_rows = df[df["query_name"] != df["match_name"]]
+    assert len(off_rows) == 1
+    assert round(list(off_rows["braycurtis"])[0], 6) == round(0.1544661619505455, 6)
+
+
+def test_pairwise_calc_abund_no_abund(runtmp):
+    # sketches without abundance: braycurtis column is present but empty
+    query_list = runtmp.output("query.txt")
+    make_file_list(
+        query_list, [get_test_data("47.fa.sig.gz"), get_test_data("63.fa.sig.gz")]
+    )
+    output = runtmp.output("out.csv")
+
+    runtmp.sourmash("scripts", "pairwise", query_list, "--calc-abund", "-o", output)
+
+    df = pandas.read_csv(output)
+    assert len(df) == 1
+    assert "braycurtis" in df.columns
+    assert df["braycurtis"].isna().all()
+
+
+def test_pairwise_write_all_braycurtis_empty(runtmp):
+    # self-comparisons leave braycurtis empty when abundance tracking is missing
+    # or --calc-abund-stats is not requested
+    query_list = runtmp.output("query.txt")
+    make_file_list(
+        query_list, [get_test_data("47.fa.sig.gz"), get_test_data("63.fa.sig.gz")]
+    )
+    out_no_abund = runtmp.output("no_abund.csv")
+    runtmp.sourmash(
+        "scripts",
+        "pairwise",
+        query_list,
+        "--calc-abund-stats",
+        "--write-all",
+        "-o",
+        out_no_abund,
+    )
+    df_no_abund = pandas.read_csv(out_no_abund)
+    assert len(df_no_abund) == 3
+    assert df_no_abund["braycurtis"].isna().all()
+
+    sigs = get_test_data("metag-sigs.sig.zip")
+    out_no_flag = runtmp.output("no_flag.csv")
+    runtmp.sourmash("scripts", "pairwise", sigs, "--write-all", "-o", out_no_flag)
+    df_no_flag = pandas.read_csv(out_no_flag)
+    assert len(df_no_flag) == 3
+    assert df_no_flag["braycurtis"].isna().all()

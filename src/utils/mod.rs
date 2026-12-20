@@ -955,6 +955,49 @@ pub fn consume_query_by_gather(
     Ok(())
 }
 
+/// Abundance-weighted Bray-Curtis similarity between two sketches:
+/// 2 * sum(min(a_i, b_i)) / (sum(a) + sum(b)), where the numerator runs over
+/// hashes present in both sketches. This is 1 - Bray-Curtis dissimilarity.
+///
+/// Both sketches must track abundance and be compatible (same ksize,
+/// molecule type and scaled). Matches `KmerMinHash::braycurtis_similarity`
+/// proposed in sourmash-bio/sourmash#3941; switch to that once it is released.
+pub fn braycurtis_similarity(mh1: &KmerMinHash, mh2: &KmerMinHash) -> Result<f64> {
+    mh1.check_compatible(mh2)?;
+
+    let (abunds1, abunds2) = match (mh1.abunds(), mh2.abunds()) {
+        (Some(a1), Some(a2)) => (a1, a2),
+        _ => bail!("Bray-Curtis similarity requires sketches with abundance tracking"),
+    };
+
+    let total: u128 = abunds1.iter().map(|&x| x as u128).sum::<u128>()
+        + abunds2.iter().map(|&x| x as u128).sum::<u128>();
+    if total == 0 {
+        return Ok(0.0);
+    }
+
+    // both hash lists are sorted; walk them together
+    let mut shared: u128 = 0;
+    let mut iter2 = mh2.iter_mins().zip(abunds2.iter()).peekable();
+    for (hash1, abund1) in mh1.iter_mins().zip(abunds1.iter()) {
+        while let Some((hash2, abund2)) = iter2.peek() {
+            match (*hash2).cmp(hash1) {
+                Ordering::Less => {
+                    iter2.next();
+                }
+                Ordering::Equal => {
+                    shared += u64::min(*abund1, **abund2) as u128;
+                    iter2.next();
+                    break;
+                }
+                Ordering::Greater => break,
+            }
+        }
+    }
+
+    Ok(2.0 * (shared as f64) / (total as f64))
+}
+
 pub fn build_selection(ksize: u8, scaled: Option<u32>, moltype: &str) -> Selection {
     let hash_function = match moltype {
         "DNA" => HashFunctions::Murmur64Dna,
@@ -1120,6 +1163,7 @@ pub struct MultiSearchResult {
     pub scaled: u32,
     pub moltype: String,
     pub cosine: Option<f64>,
+    pub braycurtis: Option<f64>,
 
     #[serde(skip_serializing_if = "Option::is_none")]
     pub query_containment_ani: Option<f64>,
@@ -1258,4 +1302,71 @@ pub fn csvwriter_thread<T: Serialize + Send + 'static>(
         }
         writer.flush().expect("Failed to flush writer.");
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn abund_mh(pairs: &[(u64, u64)]) -> KmerMinHash {
+        let mut mh = KmerMinHash::new(1, 31, HashFunctions::Murmur64Dna, 42, true, 0);
+        for (hash, abund) in pairs {
+            mh.add_hash_with_abundance(*hash, *abund);
+        }
+        mh
+    }
+
+    #[test]
+    fn test_braycurtis_identical() {
+        let mh = abund_mh(&[(1, 3), (5, 1), (9, 7)]);
+        assert_eq!(braycurtis_similarity(&mh, &mh).unwrap(), 1.0);
+    }
+
+    #[test]
+    fn test_braycurtis_disjoint() {
+        let mh1 = abund_mh(&[(1, 3), (5, 1)]);
+        let mh2 = abund_mh(&[(2, 4), (6, 2)]);
+        assert_eq!(braycurtis_similarity(&mh1, &mh2).unwrap(), 0.0);
+    }
+
+    #[test]
+    fn test_braycurtis_partial_overlap() {
+        // shared hashes 5 and 9: min(1,4) + min(7,2) = 3
+        // total abundance (3+1+7) + (4+2+10) = 27 -> 2*3/27
+        let mh1 = abund_mh(&[(1, 3), (5, 1), (9, 7)]);
+        let mh2 = abund_mh(&[(5, 4), (9, 2), (12, 10)]);
+        let expected = 6.0 / 27.0;
+        assert!((braycurtis_similarity(&mh1, &mh2).unwrap() - expected).abs() < 1e-12);
+        assert!((braycurtis_similarity(&mh2, &mh1).unwrap() - expected).abs() < 1e-12);
+    }
+
+    #[test]
+    fn test_braycurtis_requires_abundance() {
+        let mh1 = abund_mh(&[(1, 3)]);
+        let mut mh2 = KmerMinHash::new(1, 31, HashFunctions::Murmur64Dna, 42, false, 0);
+        mh2.add_hash(1);
+        assert!(braycurtis_similarity(&mh1, &mh2).is_err());
+    }
+
+    #[test]
+    fn test_braycurtis_incompatible() {
+        let mh1 = abund_mh(&[(1, 3)]);
+        let mut mh2 = KmerMinHash::new(1, 21, HashFunctions::Murmur64Dna, 42, true, 0);
+        mh2.add_hash_with_abundance(1, 3);
+        assert!(braycurtis_similarity(&mh1, &mh2).is_err());
+    }
+
+    #[test]
+    fn test_braycurtis_empty() {
+        let mh1 = abund_mh(&[]);
+        let mh2 = abund_mh(&[]);
+        assert_eq!(braycurtis_similarity(&mh1, &mh2).unwrap(), 0.0);
+    }
+
+    #[test]
+    fn test_braycurtis_large_counts_no_overflow() {
+        let half_max = u64::MAX / 2;
+        let mh = abund_mh(&[(1, half_max), (2, half_max)]);
+        assert_eq!(braycurtis_similarity(&mh, &mh).unwrap(), 1.0);
+    }
 }

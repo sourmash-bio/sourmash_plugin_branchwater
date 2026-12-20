@@ -486,7 +486,7 @@ class Branchwater_Multisearch(CommandLinePlugin):
         p.add_argument(
             "--calc-abund-stats",
             action="store_true",
-            help="if sketches have abundance information, calculate angular similarity (cosine) for each comparison",
+            help="if sketches have abundance information, calculate angular similarity (cosine) and abundance-weighted Bray-Curtis similarity (braycurtis) for each comparison",
         )
 
     def main(self, args):
@@ -586,7 +586,7 @@ class Branchwater_Pairwise(CommandLinePlugin):
         p.add_argument(
             "--calc-abund-stats",
             action="store_true",
-            help="if sketches have abundance information, calculate angular similarity (cosine) for each comparison",
+            help="if sketches have abundance information, calculate angular similarity (cosine) and abundance-weighted Bray-Curtis similarity (braycurtis) for each comparison",
         )
 
     def main(self, args):
@@ -803,6 +803,7 @@ class Branchwater_Cluster(CommandLinePlugin):
                 "containment",
                 "max_containment",
                 "jaccard",
+                "braycurtis",
                 "average_containment_ani",
                 "max_containment_ani",
             ],

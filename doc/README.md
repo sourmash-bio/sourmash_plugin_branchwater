@@ -298,6 +298,16 @@ The `-t/--threshold` for `multisearch` and `pairwise` applies to the
 containment of query-in-target and defaults to 0.01.  To report _any_
 overlap between two sketches, set the threshold to 0.
 
+If the sketches track abundance, `--calc-abund-stats` adds two
+abundance-weighted columns to the `multisearch` and `pairwise` output:
+`cosine`, the angular similarity, and `braycurtis`, the Bray-Curtis
+similarity `2 * sum(min(a_i, b_i)) / (sum(a) + sum(b))` over the hash
+abundances `a` and `b` of the two sketches. The Bray-Curtis dissimilarity
+is `1 - braycurtis`. Both columns are empty when either sketch lacks
+abundance information. As with the other columns, pairs below the
+containment threshold are not reported; use `-A/--output-all-comparisons`
+to report every pair.
+
 ### Running `fastgather`
 
 The `fastgather` command is parallelized (and typically much faster)

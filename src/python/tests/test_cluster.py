@@ -603,3 +603,31 @@ def test_bad_file(runtmp, capfd):
     print(captured.err)
 
     assert "Error: Failed to build graph" in captured.err
+
+
+def test_cluster_braycurtis(runtmp):
+    # cluster on the braycurtis column from `pairwise --calc-abund-stats`;
+    # the two metagenomes have Bray-Curtis similarity ~0.154
+    sigs = get_test_data("metag-sigs.sig.zip")
+    pairwise_csv = runtmp.output("pairwise.csv")
+    output = runtmp.output("clusters.csv")
+
+    runtmp.sourmash(
+        "scripts", "pairwise", sigs, "--calc-abund-stats", "-o", pairwise_csv
+    )
+    runtmp.sourmash(
+        "scripts",
+        "cluster",
+        pairwise_csv,
+        "-o",
+        output,
+        "--similarity-column",
+        "braycurtis",
+        "--threshold",
+        "0.15",
+    )
+
+    with open(output, mode="r", newline="") as csvfile:
+        rows = list(csv.DictReader(csvfile))
+    assert len(rows) == 1
+    assert set(rows[0]["nodes"].split(";")) == {"SRR15057930", "SRR15057925"}

@@ -14,7 +14,9 @@ use crate::search_significance::{
     get_term_frequency_inverse_document_frequency, merge_all_minhashes,
 };
 use crate::utils::multicollection::SmallSignature;
-use crate::utils::{MultiSearchResult, ReportType, csvwriter_thread, load_collection};
+use crate::utils::{
+    MultiSearchResult, ReportType, braycurtis_similarity, csvwriter_thread, load_collection,
+};
 use sourmash::ani_utils::ani_from_containment;
 
 type OverlapStatsReturn = (
@@ -331,9 +333,12 @@ pub(crate) fn multisearch_obj(
 
                     // calculate abundance stats
                     let mut cosine = None;
+                    let mut braycurtis = None;
                     if calc_abund_stats {
                         if query.minhash.track_abundance() && against.minhash.track_abundance() {
                             cosine = query.minhash.angular_similarity(&against.minhash).ok();
+                            braycurtis =
+                                braycurtis_similarity(&query.minhash, &against.minhash).ok();
                         }
                     }
 
@@ -351,6 +356,7 @@ pub(crate) fn multisearch_obj(
                         average_containment,
                         intersect_hashes: overlap,
                         cosine,
+                        braycurtis,
                         query_containment_ani,
                         match_containment_ani,
                         average_containment_ani,
