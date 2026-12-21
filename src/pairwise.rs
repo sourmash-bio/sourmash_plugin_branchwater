@@ -5,7 +5,8 @@ use std::sync::atomic;
 use std::sync::atomic::AtomicUsize;
 
 use crate::utils::{
-    MultiSearchResult, ReportType, SmallSignature, csvwriter_thread, load_collection,
+    MultiSearchResult, ReportType, SmallSignature, braycurtis_similarity, csvwriter_thread,
+    load_collection,
 };
 use sourmash::ani_utils::ani_from_containment;
 use sourmash::selection::Selection;
@@ -137,9 +138,11 @@ pub(crate) fn pairwise_obj(
                     max_containment_ani = Some(f64::max(qani, mani));
                 }
                 let mut cosine = None;
+                let mut braycurtis = None;
                 if calc_abund_stats {
                     if query.minhash.track_abundance() && against.minhash.track_abundance() {
                         cosine = query.minhash.angular_similarity(&against.minhash).ok();
+                        braycurtis = braycurtis_similarity(&query.minhash, &against.minhash).ok();
                     }
                 }
                 send.send(MultiSearchResult {
@@ -156,6 +159,7 @@ pub(crate) fn pairwise_obj(
                     average_containment,
                     intersect_hashes: overlap,
                     cosine,
+                    braycurtis,
                     query_containment_ani,
                     match_containment_ani,
                     average_containment_ani,
@@ -192,6 +196,12 @@ pub(crate) fn pairwise_obj(
                 max_containment_ani = Some(1.0);
             }
 
+            let braycurtis = if calc_abund_stats && query.minhash.track_abundance() {
+                braycurtis_similarity(&query.minhash, &query.minhash).ok()
+            } else {
+                None
+            };
+
             send.send(MultiSearchResult {
                 query_name: query.name.clone(),
                 query_md5: query.md5sum.clone(),
@@ -206,6 +216,7 @@ pub(crate) fn pairwise_obj(
                 average_containment: 1.0,
                 intersect_hashes: query.minhash.size() as f64,
                 cosine: Some(1.0),
+                braycurtis,
                 query_containment_ani,
                 match_containment_ani,
                 average_containment_ani,

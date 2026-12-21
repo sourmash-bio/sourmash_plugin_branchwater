@@ -33,6 +33,7 @@ fn build_graph(
             "max_containment" => record.max_containment,
             "jaccard" => record.jaccard,
             "cosine" => record.cosine.unwrap_or(0.0),
+            "braycurtis" => record.braycurtis.unwrap_or(0.0),
             "average_containment" => record.average_containment,
             "average_containment_ani" => match record.average_containment_ani {
                 Some(value) => value,

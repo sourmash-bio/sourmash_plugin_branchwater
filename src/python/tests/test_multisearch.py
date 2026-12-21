@@ -1609,3 +1609,7 @@ def test_multisearch_abund(runtmp):
     vals.sort()
     print(vals)
     assert vals == [0.0466, 0.0466, 1.0, 1.0]
+
+    vals = [round(x, 4) for x in list(df["braycurtis"])]
+    vals.sort()
+    assert vals == [0.1545, 0.1545, 1.0, 1.0]
