@@ -1,6 +1,6 @@
 [package]
 name = "sourmash_plugin_branchwater"
-version = "0.9.14-dev"
+version = "0.9.16"
 edition = "2024"
 rust-version = "1.85.0"
 
