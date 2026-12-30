@@ -310,14 +310,16 @@ fn do_pairwise(
 }
 
 #[pyfunction]
+#[pyo3(signature = (filelist, param_str, output, singleton, force, translate=false))]
 fn do_manysketch(
     filelist: String,
     param_str: String,
     output: String,
     singleton: bool,
     force: bool,
+    translate: bool,
 ) -> anyhow::Result<u8> {
-    match manysketch::manysketch(filelist, param_str, output, singleton, force) {
+    match manysketch::manysketch(filelist, param_str, output, singleton, force, translate) {
         Ok(_) => Ok(0),
         Err(e) => {
             eprintln!("Error: {e}");
@@ -327,15 +329,23 @@ fn do_manysketch(
 }
 
 #[pyfunction]
-#[pyo3(signature = (input_filenames, input_moltype, param_str, output, name))]
+#[pyo3(signature = (input_filenames, input_moltype, param_str, output, name, translate=false))]
 fn do_singlesketch(
     input_filenames: Vec<String>,
     input_moltype: String,
     param_str: String,
     output: String,
     name: String,
+    translate: bool,
 ) -> anyhow::Result<u8> {
-    match singlesketch::singlesketch(input_filenames, input_moltype, param_str, output, name) {
+    match singlesketch::singlesketch(
+        input_filenames,
+        input_moltype,
+        param_str,
+        output,
+        name,
+        translate,
+    ) {
         Ok(_) => Ok(0),
         Err(e) => {
             eprintln!("Error: {e}");

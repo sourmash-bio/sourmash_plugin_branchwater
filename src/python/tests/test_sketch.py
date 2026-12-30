@@ -14,7 +14,10 @@ def get_test_data(filename):
     return os.path.join(thisdir, "test-data", filename)
 
 
-def make_assembly_csv(filename, genome_paths, protein_paths=[]):
+def make_assembly_csv(filename, genome_paths, protein_paths=None):
+    # copy so we don't modify the caller's lists (or a shared default)
+    genome_paths = list(genome_paths)
+    protein_paths = list(protein_paths or [])
     # equalize path lengths by adding "".
     names = [os.path.basename(x).split(".fa")[0] for x in genome_paths]
     if len(protein_paths) < len(genome_paths):
@@ -252,6 +255,170 @@ def test_manysketch_mult_moltype_protein(runtmp):
             assert sig.md5sum() == "e8ccc6ca7ad560072f51be631d1c39c0"
             total_checked += 1
     assert total_checked == 2
+
+
+def test_manysketch_translate(runtmp):
+    # translate DNA input into protein, dayhoff, and hp sketches
+    fa_csv = runtmp.output("db-fa.csv")
+    fa1 = get_test_data("short.fa")
+    make_assembly_csv(fa_csv, [fa1])
+    output = runtmp.output("db.zip")
+    params = [
+        "protein,k=10,scaled=1,abund",
+        "dayhoff,k=10,scaled=1",
+        "hp,k=10,scaled=1",
+    ]
+    param_args = [x for p in params for x in ("-p", p)]
+
+    runtmp.sourmash(
+        "scripts",
+        "manysketch",
+        fa_csv,
+        "-o",
+        output,
+        "--translate",
+        "-p",
+        "dna,k=31,scaled=1",
+        *param_args,
+    )
+
+    sigs = list(sourmash.load_file_as_index(output).signatures())
+    assert len(sigs) == 4
+    assert all(sig.name == "short" for sig in sigs)
+    got = {sig.minhash.moltype: sig.md5sum() for sig in sigs}
+    assert got["DNA"] == "9191284a3a23a913d8d410f3d53ce8f0"
+
+    # validate against sourmash sketch translate
+    output2 = runtmp.output("short.translate.zip")
+    runtmp.sourmash("sketch", "translate", fa1, "-o", output2, *param_args)
+    expected = {
+        sig.minhash.moltype: sig.md5sum()
+        for sig in sourmash.load_file_as_signatures(output2)
+    }
+    assert len(expected) == 3
+    for moltype, md5 in expected.items():
+        assert got[moltype] == md5
+
+
+def test_manysketch_translate_singleton(runtmp):
+    # translate each record separately
+    fa_csv = runtmp.output("db-fa.csv")
+    fa1 = get_test_data("short.fa")
+    fa2 = get_test_data("short2.fa")
+    fa3 = get_test_data("short3.fa")
+    make_assembly_csv(fa_csv, [fa1, fa2, fa3])
+    output = runtmp.output("db.zip")
+
+    runtmp.sourmash(
+        "scripts",
+        "manysketch",
+        fa_csv,
+        "-o",
+        output,
+        "--translate",
+        "--singleton",
+        "-p",
+        "protein,k=10,scaled=1,abund",
+    )
+
+    sigs = list(sourmash.load_file_as_index(output).signatures())
+
+    # validate against sourmash sketch translate --singleton
+    output2 = runtmp.output("translate.zip")
+    runtmp.sourmash(
+        "sketch",
+        "translate",
+        fa1,
+        fa2,
+        fa3,
+        "--singleton",
+        "-o",
+        output2,
+        "-p",
+        "protein,k=10,scaled=1,abund",
+    )
+    expected = list(sourmash.load_file_as_signatures(output2))
+
+    assert len(sigs) == len(expected) > 3
+    assert all(sig.minhash.moltype == "protein" for sig in sigs)
+    assert sorted((s.name, s.md5sum()) for s in sigs) == sorted(
+        (s.name, s.md5sum()) for s in expected
+    )
+
+
+def test_manysketch_no_translate(runtmp):
+    # without --translate, DNA input is not used for protein sketches
+    fa_csv = runtmp.output("db-fa.csv")
+    fa1 = get_test_data("short.fa")
+    make_assembly_csv(fa_csv, [fa1])
+    output = runtmp.output("db.zip")
+
+    runtmp.sourmash(
+        "scripts",
+        "manysketch",
+        fa_csv,
+        "-o",
+        output,
+        "-p",
+        "dna,k=31,scaled=1",
+        "-p",
+        "protein,k=10,scaled=1",
+    )
+
+    sigs = list(sourmash.load_file_as_index(output).signatures())
+    assert len(sigs) == 1
+    assert sigs[0].minhash.moltype == "DNA"
+
+
+def test_manysketch_translate_skip_rows_with_protein(runtmp, capfd):
+    # rows with a protein file use it for protein sketches; their DNA is
+    # not translated (otherwise we'd have two protein sketches w/same name)
+    fa_csv = runtmp.output("db-fa.csv")
+    fa1 = get_test_data("short.fa")
+    fa2 = get_test_data("short2.fa")
+    protfa = get_test_data("short-protein.fa")
+    with open(fa_csv, "wt") as fp:
+        fp.write("name,genome_filename,protein_filename\n")
+        fp.write(f"short,{fa1},\n")
+        fp.write(f"short2,{fa2},{protfa}\n")
+    output = runtmp.output("db.zip")
+
+    runtmp.sourmash(
+        "scripts",
+        "manysketch",
+        fa_csv,
+        "-o",
+        output,
+        "--translate",
+        "-p",
+        "dna,k=31,scaled=1",
+        "-p",
+        "protein,k=10,scaled=1",
+    )
+
+    captured = capfd.readouterr()
+    assert (
+        "WARNING: 1 row(s) have both DNA and protein input files; not translating DNA for these rows"
+        in captured.err
+    )
+
+    sigs = list(sourmash.load_file_as_index(output).signatures())
+    got = sorted((sig.name, sig.minhash.moltype) for sig in sigs)
+    assert got == [
+        ("short", "DNA"),
+        ("short", "protein"),
+        ("short2", "DNA"),
+        ("short2", "protein"),
+    ]
+
+    # short2's protein sketch comes from the protein file
+    output2 = runtmp.output("prot.sig")
+    runtmp.sourmash("sketch", "protein", protfa, "-o", output2, "-p", "k=10,scaled=1")
+    expected_md5 = sourmash.load_one_signature(output2).md5sum()
+    short2_prot = [
+        s for s in sigs if s.name == "short2" and s.minhash.moltype == "protein"
+    ][0]
+    assert short2_prot.md5sum() == expected_md5
 
 
 def test_manysketch_only_incompatible_fastas(runtmp, capfd):
@@ -1290,13 +1457,13 @@ def test_singlesketch_invalid_params(runtmp, capfd):
     assert "Failed to parse params string" in captured.err
 
 
-@pytest.mark.xfail(reason="needs to be implemented")
 def test_singlesketch_translate(runtmp):
-    """Test basic single sketching with input = DNA, output = protein"""
+    """Test single sketching with input = DNA, output = protein/dayhoff/hp"""
     fa1 = get_test_data("short.fa")
     output = runtmp.output("short.sig")
+    params = ["protein,k=10,scaled=1", "dayhoff,k=10,scaled=1", "hp,k=10,scaled=1"]
 
-    # Run the singlesketch command
+    param_args = [x for p in params for x in ("-p", p)]
     runtmp.sourmash(
         "scripts",
         "singlesketch",
@@ -1305,18 +1472,24 @@ def test_singlesketch_translate(runtmp):
         output,
         "--input-moltype",
         "dna",
-        "-p",
-        "protein,k=7",
+        "--translate",
+        *param_args,
     )
 
-    # Check if the output exists and contains the expected data
     assert os.path.exists(output)
-    sig = sourmash.load_one_signature(output)
+    sigs = list(sourmash.load_file_as_signatures(output))
+    assert len(sigs) == 3
 
-    assert sig.name == "short.fa"
-    assert sig.minhash.ksize == 31
-    assert sig.minhash.is_dna
-    assert sig.minhash.scaled == 1000
+    # validate against sourmash sketch translate
+    output2 = runtmp.output("short.translate.sig")
+    runtmp.sourmash("sketch", "translate", fa1, "-o", output2, *param_args)
+    expected = {
+        sig.minhash.moltype: sig.md5sum()
+        for sig in sourmash.load_file_as_signatures(output2)
+    }
+    assert {sig.minhash.moltype: sig.md5sum() for sig in sigs} == expected
+    for sig in sigs:
+        assert sig.name == "short.fa"
 
 
 @pytest.mark.xfail(reason="needs to be implemented")

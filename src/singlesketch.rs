@@ -7,6 +7,7 @@ pub fn singlesketch(
     param_str: String,
     output: String,
     name: String,
+    translate: bool,
 ) -> Result<()> {
     // parse params --> signature templates
     let sig_template_result = BuildCollection::from_param_str(param_str.as_str());
@@ -30,6 +31,7 @@ pub fn singlesketch(
     for input_filename in input_filenames.iter() {
         sequence_count += sigs.build_sigs_from_file_or_stdin(
             &input_moltype,
+            translate,
             name.clone(),
             input_filename.clone(),
         )?;
