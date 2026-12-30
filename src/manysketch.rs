@@ -115,9 +115,11 @@ pub fn manysketch(
             let filenames = &fastadata.paths;
             let input_moltype = &fastadata.input_type;
             let translate_this = translate && !has_protein_file.contains(name.as_str());
-            // keep only the sig templates this input can be added to
-            let mut sigs = sig_templates.clone();
-            sigs.select_for_input(input_moltype, translate_this);
+            // keep only the sig templates this input can be added to; for
+            // singleton sketching, this filtered set is cloned per record.
+            let mut file_templates = sig_templates.clone();
+            file_templates.select_for_input(input_moltype, translate_this);
+            let mut sigs = file_templates.clone();
 
             // if no sigs to build, skip this iteration
             if sigs.is_empty() {
@@ -170,8 +172,7 @@ pub fn manysketch(
                                     eprintln!("Unable to send internal data: {:?}", e);
                                     return None;
                                 }
-                                sigs = sig_templates.clone();
-                                sigs.select_for_input(input_moltype, translate_this);
+                                sigs = file_templates.clone();
                             }
                             Err(err) => eprintln!("Error while processing record: {:?}", err),
                         }
