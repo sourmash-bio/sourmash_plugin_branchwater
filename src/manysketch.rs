@@ -8,7 +8,7 @@ use std::collections::HashSet;
 use std::sync::atomic;
 use std::sync::atomic::AtomicUsize;
 
-use crate::utils::buildutils::BuildCollection;
+use crate::utils::buildutils::{BuildCollection, is_protein_moltype};
 use crate::utils::{load_fasta_fromfile, zipwriter_handle};
 
 pub fn manysketch(
@@ -77,6 +77,26 @@ pub fn manysketch(
         eprintln!(
             "WARNING: {} row(s) have both DNA and protein input files; not translating DNA for these rows. Their protein files are used for protein, dayhoff and hp sketches instead.",
             n_untranslated
+        );
+    }
+
+    // without --translate, protein, dayhoff and hp sketches are not built
+    // from DNA input; tell the user how to build them.
+    let n_protein_templates = sig_templates
+        .iter()
+        .filter(|(_, rec)| is_protein_moltype(&rec.moltype()))
+        .count();
+    let n_dna_rows = fileinfo.iter().filter(|f| f.input_type == "dna").count();
+    let dna_not_translated = !translate && n_protein_templates > 0 && n_dna_rows > 0;
+    let translate_hint = if dna_not_translated {
+        " To build protein, dayhoff or hp sketches from DNA input, use --translate."
+    } else {
+        ""
+    };
+    if dna_not_translated && n_protein_templates < sig_templates.size() {
+        eprintln!(
+            "WARNING: not building {} protein/dayhoff/hp sketch type(s) for {} DNA input row(s).{}",
+            n_protein_templates, n_dna_rows, translate_hint
         );
     }
 
@@ -223,12 +243,15 @@ pub fn manysketch(
 
     let skipped_paths = skipped_paths.load(atomic::Ordering::SeqCst);
     if skipped_paths == i {
-        bail!("No fasta files compatible with provided sketch parameters: no signatures created.");
+        bail!(
+            "No fasta files compatible with provided sketch parameters: no signatures created.{}",
+            translate_hint
+        );
     }
     if skipped_paths > 0 {
         eprintln!(
-            "WARNING: {} fasta files skipped - no compatible signatures.",
-            skipped_paths
+            "WARNING: {} fasta files skipped - no compatible signatures.{}",
+            skipped_paths, translate_hint
         );
     }
 

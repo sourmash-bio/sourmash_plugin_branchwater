@@ -257,7 +257,7 @@ def test_manysketch_mult_moltype_protein(runtmp):
     assert total_checked == 2
 
 
-def test_manysketch_translate(runtmp):
+def test_manysketch_translate(runtmp, capfd):
     # translate DNA input into protein, dayhoff, and hp sketches
     fa_csv = runtmp.output("db-fa.csv")
     fa1 = get_test_data("short.fa")
@@ -281,6 +281,8 @@ def test_manysketch_translate(runtmp):
         "dna,k=31,scaled=1",
         *param_args,
     )
+
+    assert "--translate" not in capfd.readouterr().err
 
     sigs = list(sourmash.load_file_as_index(output).signatures())
     assert len(sigs) == 4
@@ -346,7 +348,7 @@ def test_manysketch_translate_singleton(runtmp):
     )
 
 
-def test_manysketch_no_translate(runtmp):
+def test_manysketch_no_translate(runtmp, capfd):
     # without --translate, DNA input is not used for protein sketches
     fa_csv = runtmp.output("db-fa.csv")
     fa1 = get_test_data("short.fa")
@@ -368,6 +370,12 @@ def test_manysketch_no_translate(runtmp):
     sigs = list(sourmash.load_file_as_index(output).signatures())
     assert len(sigs) == 1
     assert sigs[0].minhash.moltype == "DNA"
+
+    captured = capfd.readouterr()
+    assert (
+        "WARNING: not building 1 protein/dayhoff/hp sketch type(s) for 1 DNA input row(s). To build protein, dayhoff or hp sketches from DNA input, use --translate."
+        in captured.err
+    )
 
 
 def test_manysketch_translate_skip_rows_with_protein(runtmp, capfd):
@@ -455,6 +463,10 @@ def test_manysketch_only_incompatible_fastas(runtmp, capfd):
         "Error: No fasta files compatible with provided sketch parameters: no signatures created."
         in captured.err
     )
+    assert (
+        "To build protein, dayhoff or hp sketches from DNA input, use --translate."
+        in captured.err
+    )
 
 
 def test_manysketch_skip_incompatible_fastas(runtmp, capfd):
@@ -498,6 +510,10 @@ def test_manysketch_skip_incompatible_fastas(runtmp, capfd):
         assert sig.md5sum() == "eb4467d11e0ecd2dbde4193bfc255310"
     assert "DONE. Processed 4 fasta files" in captured.err
     assert "WARNING: 3 fasta files skipped - no compatible signatures." in captured.err
+    assert (
+        "To build protein, dayhoff or hp sketches from DNA input, use --translate."
+        in captured.err
+    )
 
 
 def test_manysketch_missing_fa_csv(runtmp, capfd):
