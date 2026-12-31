@@ -15,9 +15,8 @@ def get_test_data(filename):
 
 
 def make_assembly_csv(filename, genome_paths, protein_paths=None):
-    # copy so we don't modify the caller's lists (or a shared default)
-    genome_paths = list(genome_paths)
-    protein_paths = list(protein_paths or [])
+    if protein_paths is None:
+        protein_paths = []
     # equalize path lengths by adding "".
     names = [os.path.basename(x).split(".fa")[0] for x in genome_paths]
     if len(protein_paths) < len(genome_paths):
