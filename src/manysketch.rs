@@ -4,10 +4,11 @@ use rayon::prelude::*;
 
 use camino::Utf8Path as Path;
 use needletail::parse_fastx_file;
+use std::collections::HashSet;
 use std::sync::atomic;
 use std::sync::atomic::AtomicUsize;
 
-use crate::utils::buildutils::{BuildCollection, MultiSelect, MultiSelection};
+use crate::utils::buildutils::{BuildCollection, is_protein_moltype};
 use crate::utils::{load_fasta_fromfile, zipwriter_handle};
 
 pub fn manysketch(
@@ -16,6 +17,7 @@ pub fn manysketch(
     output: String,
     singleton: bool,
     force: bool,
+    translate: bool,
 ) -> Result<()> {
     let (fileinfo, n_fastas) = match load_fasta_fromfile(filelist, force) {
         Ok((file_info, n_fastas)) => (file_info, n_fastas),
@@ -54,6 +56,50 @@ pub fn manysketch(
     // print sig templates to build
     let _params = sig_templates.summarize_params();
 
+    // with --translate, DNA is translated for protein, dayhoff and hp
+    // sketches -- except for rows that also have a protein file, which is
+    // used for those sketches instead (otherwise we'd build two protein
+    // sketches with the same name).
+    let has_protein_file: HashSet<&str> = if translate {
+        fileinfo
+            .iter()
+            .filter(|f| f.input_type == "protein")
+            .map(|f| f.name.as_str())
+            .collect()
+    } else {
+        HashSet::new()
+    };
+    let n_untranslated = fileinfo
+        .iter()
+        .filter(|f| f.input_type == "dna" && has_protein_file.contains(f.name.as_str()))
+        .count();
+    if n_untranslated > 0 {
+        eprintln!(
+            "WARNING: {} row(s) have both DNA and protein input files; not translating DNA for these rows. Their protein files are used for protein, dayhoff and hp sketches instead.",
+            n_untranslated
+        );
+    }
+
+    // without --translate, protein, dayhoff and hp sketches are not built
+    // from DNA input; tell the user how to build them.
+    let n_protein_templates = sig_templates
+        .iter()
+        .filter(|(_, rec)| is_protein_moltype(&rec.moltype()))
+        .count();
+    let n_dna_rows = fileinfo.iter().filter(|f| f.input_type == "dna").count();
+    let dna_not_translated = !translate && n_protein_templates > 0 && n_dna_rows > 0;
+    let translate_hint = if dna_not_translated {
+        " To build protein, dayhoff or hp sketches from DNA input, use --translate."
+    } else {
+        ""
+    };
+    if dna_not_translated && n_protein_templates < sig_templates.size() {
+        eprintln!(
+            "WARNING: not building {} protein/dayhoff/hp sketch type(s) for {} DNA input row(s).{}",
+            n_protein_templates, n_dna_rows, translate_hint
+        );
+    }
+
     // iterate over filelist_paths
     let processed_fastas = AtomicUsize::new(0);
     let failed_paths = AtomicUsize::new(0);
@@ -68,14 +114,12 @@ pub fn manysketch(
             let name = &fastadata.name;
             let filenames = &fastadata.paths;
             let input_moltype = &fastadata.input_type;
-            let mut sigs = sig_templates.clone();
-            // filter sig templates for this fasta by moltype
-            // atm, we only do DNA->DNA, prot->prot Future -- figure out if we need to modify to allow translate/skip
-            let multiselection = MultiSelection::from_input_moltype(input_moltype.as_str())
-                .expect("could not build selection from input moltype");
-
-            sigs.select(&multiselection)
-                .expect("could not select on sig_templates");
+            let translate_this = translate && !has_protein_file.contains(name.as_str());
+            // keep only the sig templates this input can be added to; for
+            // singleton sketching, this filtered set is cloned per record.
+            let mut file_templates = sig_templates.clone();
+            file_templates.select_for_input(input_moltype, translate_this);
+            let mut sigs = file_templates.clone();
 
             // if no sigs to build, skip this iteration
             if sigs.is_empty() {
@@ -114,6 +158,7 @@ pub fn manysketch(
                                 if let Err(err) = sigs.build_singleton_sigs(
                                     record,
                                     input_moltype,
+                                    translate_this,
                                     filename.to_string(),
                                 ) {
                                     eprintln!(
@@ -127,7 +172,7 @@ pub fn manysketch(
                                     eprintln!("Unable to send internal data: {:?}", e);
                                     return None;
                                 }
-                                sigs = sig_templates.clone();
+                                sigs = file_templates.clone();
                             }
                             Err(err) => eprintln!("Error while processing record: {:?}", err),
                         }
@@ -135,6 +180,7 @@ pub fn manysketch(
                 } else {
                     match sigs.build_sigs_from_file_or_stdin(
                         input_moltype,
+                        translate_this,
                         name.clone(),
                         filename.to_string(),
                     ) {
@@ -198,12 +244,15 @@ pub fn manysketch(
 
     let skipped_paths = skipped_paths.load(atomic::Ordering::SeqCst);
     if skipped_paths == i {
-        bail!("No fasta files compatible with provided sketch parameters: no signatures created.");
+        bail!(
+            "No fasta files compatible with provided sketch parameters: no signatures created.{}",
+            translate_hint
+        );
     }
     if skipped_paths > 0 {
         eprintln!(
-            "WARNING: {} fasta files skipped - no compatible signatures.",
-            skipped_paths
+            "WARNING: {} fasta files skipped - no compatible signatures.{}",
+            skipped_paths, translate_hint
         );
     }
 

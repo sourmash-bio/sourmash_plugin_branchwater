@@ -233,7 +233,13 @@ The `name` column will not be used. Instead, each sketch will be named from the 
 
 `manysketch` supports all sourmash moltypes: `dna`, `skipm1n3`, `skipm2n3`, `protein`, `hp`, and `dayhoff`. See the `sourmash` [DNA](https://sourmash.readthedocs.io/en/latest/sourmash-sketch.html#dna-encodings) and [protein](https://sourmash.readthedocs.io/en/latest/sourmash-sketch.html#protein-encodings) encoding docs, as well as the [`sourmash` parameter documentation](https://sourmash.readthedocs.io/en/latest/sourmash-sketch.html#default-parameters) for more information about what these "moltypes" mean and their default parameters.
 
-`manysketch` does not translate DNA to protein, sorry. You'll need to do that ahead of time.
+By default, `manysketch` builds `protein`, `hp`, and `dayhoff` sketches only from protein FASTA (`protein_filename`). To build them from DNA instead, use `--translate`, which translates DNA in all six reading frames (like `sourmash sketch translate`):
+
+```
+sourmash scripts manysketch genomes.csv -o genomes.translate.zip -p protein,k=10 --translate
+```
+
+`--translate` works with `--singleton` too, e.g. to build a protein sketch for each read. If a row has both a `genome_filename` and a `protein_filename`, the protein file is used for its protein, `hp`, and `dayhoff` sketches and the DNA is not translated (with a warning), so that each row gets only one sketch per parameter set.
 
 If you have a `proteins.csv` file which looks like:
 
@@ -267,6 +273,12 @@ The `singlesketch` command generates a sketch for a single sample, with one or m
 
 ```bash
 sourmash scripts singlesketch input.fa -p k=21,scaled=1000,dna -o output.sig --name signature_name
+```
+
+Use `--translate` to build `protein`, `hp`, or `dayhoff` sketches from DNA input, translated in all six reading frames:
+
+```bash
+sourmash scripts singlesketch genome.fa -p protein,k=10 --translate -o genome.protein.sig
 ```
 
 ### Using `stdin/stdout`

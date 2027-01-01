@@ -134,28 +134,6 @@ impl MultiSelection {
             selections: selections?,
         })
     }
-
-    pub fn from_input_moltype(input_moltype: &str) -> Result<Self, SourmashError> {
-        // currently we don't allow translation. Will need to change this when we do.
-        // is there a better way to do this?
-        let mut moltypes = vec!["DNA", "skipm1n3", "skipm2n3"]; // change so default is just dna?
-        if input_moltype == "protein" {
-            moltypes = vec!["protein", "dayhoff", "hp"];
-        }
-        let selections: Result<Vec<Selection>, SourmashError> = moltypes
-            .into_iter()
-            .map(|moltype_str| {
-                let moltype = HashFunctions::try_from(moltype_str)?;
-                let mut new_selection = Selection::default(); // Create a default Selection
-                new_selection.set_moltype(moltype); // Set the moltype
-                Ok(new_selection)
-            })
-            .collect();
-
-        Ok(MultiSelection {
-            selections: selections?,
-        })
-    }
 }
 
 pub trait MultiSelect {
@@ -858,16 +836,35 @@ impl BuildCollection {
         self.manifest.records.iter_mut().zip(self.sigs.iter_mut())
     }
 
+    /// Keep only the sketch templates that sequence of `input_moltype` can be
+    /// added to (see `add_seq_method`). With `translate`, DNA input keeps the
+    /// protein, dayhoff and hp templates.
+    pub fn select_for_input(&mut self, input_moltype: &str, translate: bool) {
+        let keep: Vec<bool> = self
+            .manifest
+            .records
+            .iter()
+            .map(|rec| add_seq_method(input_moltype, &rec.moltype(), translate).is_some())
+            .collect();
+        let mut keep_records = keep.iter();
+        self.manifest
+            .records
+            .retain(|_| *keep_records.next().unwrap());
+        let mut keep_sigs = keep.iter();
+        self.sigs.retain(|_| *keep_sigs.next().unwrap());
+    }
+
     fn build_sigs_from_record(
         &mut self,
         input_moltype: &str,
+        translate: bool,
         record: &SequenceRecord,
     ) -> Result<()> {
         // Optionally use `par_iter_mut` for parallel execution
         self.iter_mut().try_for_each(|(rec, sig)| {
-            // DNA is not translated into protein sketches here; protein
-            // sketches are built from protein input.
-            match add_seq_method(input_moltype, &rec.moltype(), false) {
+            // DNA is translated into protein, dayhoff and hp sketches only
+            // if `translate` is set.
+            match add_seq_method(input_moltype, &rec.moltype(), translate) {
                 Some(AddSeqMethod::Protein) => {
                     sig.add_protein(&record.seq())
                         .context("Failed to add protein")?;
@@ -889,6 +886,7 @@ impl BuildCollection {
         &mut self,
         data: Vec<u8>,
         input_moltype: &str,
+        translate: bool,
         name: String,
         filename: String,
     ) -> Result<()> {
@@ -899,7 +897,7 @@ impl BuildCollection {
         // Iterate over FASTA records and add sequences/proteins to sigs
         while let Some(record) = fastx_reader.next() {
             let record = record.context("Failed to read record")?;
-            self.build_sigs_from_record(input_moltype, &record)?;
+            self.build_sigs_from_record(input_moltype, translate, &record)?;
         }
 
         // After processing sequences, update sig, record information
@@ -911,6 +909,7 @@ impl BuildCollection {
     pub fn build_sigs_from_file_or_stdin(
         &mut self,
         input_moltype: &str, // "protein" or "DNA"
+        translate: bool,
         name: String,
         filename: String,
     ) -> Result<u64> {
@@ -928,7 +927,7 @@ impl BuildCollection {
         while let Some(record_result) = fastx_reader.next() {
             let record = record_result.context("Failed to read a record from input")?;
 
-            self.build_sigs_from_record(input_moltype, &record)?;
+            self.build_sigs_from_record(input_moltype, translate, &record)?;
 
             record_count += 1;
         }
@@ -944,9 +943,10 @@ impl BuildCollection {
         &mut self,
         record: SequenceRecord,
         input_moltype: &str, // (protein/dna); todo - use hashfns?
+        translate: bool,
         filename: String,
     ) -> Result<()> {
-        self.build_sigs_from_record(input_moltype, &record)?;
+        self.build_sigs_from_record(input_moltype, translate, &record)?;
         // After processing sequences, update sig, record information
         let record_name = std::str::from_utf8(record.id())
             .expect("could not get record id")

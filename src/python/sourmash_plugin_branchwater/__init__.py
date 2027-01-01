@@ -655,6 +655,11 @@ class Branchwater_SingleSketch(CommandLinePlugin):
             default="DNA",
             help="molecule type of input sequence (DNA or protein)",
         )
+        p.add_argument(
+            "--translate",
+            action="store_true",
+            help="translate DNA input in all six reading frames to build protein, dayhoff and hp sketches",
+        )
 
     def main(self, args):
         print_version()
@@ -698,7 +703,8 @@ class Branchwater_SingleSketch(CommandLinePlugin):
             args.param_string,
             args.output,
             signature_name,
-        )  # Pass the name to Rust
+            args.translate,
+        )
         if status == 0:
             notify(f"...singlesketch is done! results in '{args.output}'")
         return status
@@ -745,6 +751,11 @@ class Branchwater_Manysketch(CommandLinePlugin):
             action="store_true",
             help="allow use of individual FASTA files in more than one sketch",
         )
+        p.add_argument(
+            "--translate",
+            action="store_true",
+            help="translate DNA input in all six reading frames to build protein, dayhoff and hp sketches. Rows that also have a protein file use it instead.",
+        )
 
     def main(self, args):
         print_version()
@@ -770,6 +781,7 @@ class Branchwater_Manysketch(CommandLinePlugin):
             args.output,
             args.singleton,
             args.force,
+            args.translate,
         )
         if status == 0:
             notify(f"...manysketch is done! results in '{args.output}'")
