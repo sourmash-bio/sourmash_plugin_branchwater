@@ -20,7 +20,7 @@ pub fn check(index: camino::Utf8PathBuf, quick: bool, rw: bool) -> Result<()> {
     };
 
     println!("Starting check");
-    db.check(quick);
+    let _ = db.check(quick);
 
     println!("Finished check");
     Ok(())

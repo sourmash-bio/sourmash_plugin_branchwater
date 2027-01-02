@@ -437,7 +437,7 @@ pub fn gather_with_cache(
         );
     }
 
-    let mut cg: CounterGather = db.prepare_gather_counters(orig_query, None);
+    let mut cg: CounterGather = db.prepare_gather_counters(orig_query, None)?;
     let mut matches = vec![];
     let mut query = KmerMinHashBTree::from(orig_query.clone());
     let mut sum_weighted_found = 0;
